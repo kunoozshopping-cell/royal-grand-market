@@ -75,7 +75,8 @@ function trimTrailingSeparators(title: string) {
 
 function shortenProductTitle(raw: string, max: number) {
   if (raw.length <= max) return trimTrailingSeparators(raw)
-  const seps = [' | ', ' – ', ' - ', ':']
+  // Only spaced separators — never cut inside ratios like 9:16 or 4:3
+  const seps = [' | ', ' – ', ' - ', ': ']
   let best = ''
   for (const sep of seps) {
     let idx = raw.lastIndexOf(sep)

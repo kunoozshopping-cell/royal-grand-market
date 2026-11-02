@@ -62,6 +62,17 @@ test('trims dangling separator before Free download suffix', () => {
   assert.ok(!/[|–\-:\,]\s*$/.test(title.replace(/ — Free download$/, '')))
 })
 
+test('does not cut inside 9:16 ratio', () => {
+  const title = productTitleText({
+    title: 'Magical Floating Island Loop | 9:16 Vertical Fantasy Animated Video Asset',
+    free: true,
+    price: 0,
+  })
+  assert.equal(title, 'Magical Floating Island Loop — Free download')
+  assert.equal(title.includes('9 —'), false)
+  assert.equal(title.includes('9:16'), false)
+})
+
 test('escapes HTML specials', () => {
   assert.equal(esc(`<b>&"'`), '&lt;b&gt;&amp;&quot;&#39;')
   const head = productHead({
