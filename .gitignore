@@ -9,3 +9,6 @@ claude-ui-review/
 thumbs-temp/
 thumbnails/
 supabase/.temp/
+
+.env.vercel.preview
+.env.vercel.prod
