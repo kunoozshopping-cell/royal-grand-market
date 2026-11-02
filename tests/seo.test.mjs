@@ -50,6 +50,18 @@ test('long title cuts at separator before word boundary', () => {
   assert.match(title, /Beautiful Faceless Cyberpunk Neon Loop Pack/)
 })
 
+test('trims dangling separator before Free download suffix', () => {
+  const title = productTitleText({
+    title: 'Futuristic Hypercar Wheel & Rim Spin Loop | Vertical Automotive Motion Background',
+    free: true,
+    price: 0,
+  })
+  assert.equal(title.includes('| —'), false)
+  assert.equal(/[|–\-:\,]\s*—\s*Free download/.test(title), false)
+  assert.match(title, /Futuristic Hypercar Wheel & Rim Spin Loop — Free download/)
+  assert.ok(!/[|–\-:\,]\s*$/.test(title.replace(/ — Free download$/, '')))
+})
+
 test('escapes HTML specials', () => {
   assert.equal(esc(`<b>&"'`), '&lt;b&gt;&amp;&quot;&#39;')
   const head = productHead({

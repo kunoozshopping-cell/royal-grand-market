@@ -57,8 +57,24 @@ export type SeoListingInput = {
   subcategory?: string
 }
 
+function trimTrailingSeparators(title: string) {
+  let value = String(title || '').trimEnd()
+  let prev = ''
+  while (value !== prev) {
+    prev = value
+    value = value
+      .replace(/\s+\|\s*$/u, '')
+      .replace(/\s+–\s*$/u, '')
+      .replace(/\s+-\s*$/u, '')
+      .replace(/:\s*$/u, '')
+      .replace(/,\s*$/u, '')
+      .trimEnd()
+  }
+  return value.trim()
+}
+
 function shortenProductTitle(raw: string, max: number) {
-  if (raw.length <= max) return raw
+  if (raw.length <= max) return trimTrailingSeparators(raw)
   const seps = [' | ', ' – ', ' - ', ':']
   let best = ''
   for (const sep of seps) {
@@ -71,8 +87,8 @@ function shortenProductTitle(raw: string, max: number) {
       idx = raw.lastIndexOf(sep, idx - 1)
     }
   }
-  if (best) return best
-  return trimAtWord(raw, max)
+  if (best) return trimTrailingSeparators(best)
+  return trimTrailingSeparators(trimAtWord(raw, max))
 }
 
 /** Identical rules to seo/head.mjs productTitleText. */
@@ -87,7 +103,8 @@ export function listingTitle(item: SeoListingInput) {
   full = `${raw}${suffix}`
   if (full.length <= 65) return full
   const budget = Math.max(20, 65 - suffix.length)
-  return `${shortenProductTitle(raw, Math.min(60, budget))}${suffix}`
+  const shortened = trimTrailingSeparators(shortenProductTitle(raw, Math.min(60, budget)))
+  return `${shortened}${suffix}`
 }
 
 /** Identical rules to seo/head.mjs productDescriptionText. */
