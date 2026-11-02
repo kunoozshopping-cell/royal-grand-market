@@ -1,0 +1,7 @@
+project_id = "ytuhvzfgfdreqzwtfndh"
+
+[functions.auth-security]
+verify_jwt = false
+
+[functions.claim-download]
+verify_jwt = false

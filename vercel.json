@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/((?!studio/|admin\\.html$|google[^/]+\\.html$|free-[^/]+\\.html$|sitemap\\.xml$|robots\\.txt$|favicon\\.ico$|favicon\\.svg$|favicon-.*\\.png$|apple-touch-icon\\.png$).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

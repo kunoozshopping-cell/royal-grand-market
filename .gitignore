@@ -1,0 +1,11 @@
+node_modules
+dist
+*.local
+.vercel
+public/studio/cloud-config.json
+scripts/.bin
+RGM-redesign-complete/
+claude-ui-review/
+thumbs-temp/
+thumbnails/
+supabase/.temp/
