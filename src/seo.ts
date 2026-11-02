@@ -1,10 +1,12 @@
 import { useEffect } from 'react'
+import { normalizeMarket } from './catalogTaxonomy'
 import type { Listing } from './data'
+import { categoryBySlug, marketToSlug } from './seoCategories'
 import { PRODUCTION_ORIGIN } from './siteUrl'
 
-const OG_DEFAULT = `${PRODUCTION_ORIGIN}/og-default.png`
+export { categoryBySlug, marketToSlug, normalizeMarket }
 
-/** Strip every http(s) URL and collapse whitespace. Keep in sync with scripts/seoShared.mjs. */
+/** Strip every http(s) URL and collapse whitespace. Keep in sync with seo/text.mjs. */
 export function seoText(value: unknown, max = 0) {
   let text = String(value ?? '')
     .replace(/https?:\/\/\S+/gi, ' ')
@@ -19,6 +21,13 @@ export function seoText(value: unknown, max = 0) {
   return text
 }
 
+export function cleanTitle(title: unknown) {
+  return String(title ?? '')
+    .replace(/\s*[|\-–—]\s*(Royal Grand Market|RGM)\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 function firstSentence(text: string) {
   const clean = seoText(text)
   if (!clean) return ''
@@ -26,7 +35,7 @@ function firstSentence(text: string) {
   return match ? match[1].trim() : clean
 }
 
-function trimTitleAtWord(title: string, max: number) {
+function trimAtWord(title: string, max: number) {
   if (title.length <= max) return title
   const cut = title.slice(0, max)
   const at = cut.lastIndexOf(' ')
@@ -45,11 +54,12 @@ export type SeoListingInput = {
   tags?: string[]
   image?: string
   images?: string[]
+  subcategory?: string
 }
 
-/** Title-first <title>. Identical rules to scripts/seoShared.mjs listingTitle(). */
+/** Identical rules to seo/head.mjs productTitleText. */
 export function listingTitle(item: SeoListingInput) {
-  const raw = seoText(item.title || 'Product') || 'Product'
+  const raw = cleanTitle(item.title) || 'Product'
   const free = Number(item.price) === 0
   const suffix = free ? ' — Free download' : ''
   const brand = ' | Royal Grand Market'
@@ -58,12 +68,12 @@ export function listingTitle(item: SeoListingInput) {
   full = `${raw}${suffix}`
   if (full.length <= 65) return full
   const budget = Math.max(20, 65 - suffix.length)
-  return `${trimTitleAtWord(raw, budget)}${suffix}`
+  return `${trimAtWord(raw, budget)}${suffix}`
 }
 
-/** Meta description. Identical rules to scripts/seoShared.mjs listingDescription(). */
+/** Identical rules to seo/head.mjs productDescriptionText. */
 export function listingDescription(item: SeoListingInput) {
-  const category = seoText(item.category || item.market || 'digital file') || 'digital file'
+  const category = seoText(String(item.category || item.market || 'digital file').toLowerCase()) || 'digital file'
   const seller = seoText(item.seller || 'RGM') || 'RGM'
   const kind = Number(item.price) === 0 ? 'Free' : 'Digital'
   const tail = `${kind} ${category} by ${seller}. Instant download on RGM.`
@@ -76,37 +86,24 @@ export function listingDescription(item: SeoListingInput) {
 function httpsImage(url: string | undefined) {
   const src = String(url || '').trim()
   if (/^https:\/\//i.test(src)) return src
-  return OG_DEFAULT
+  return `${PRODUCTION_ORIGIN}/og-default.png`
 }
 
 export function listingSeo(item: SeoListingInput) {
-  const id = String(item.id || '').trim()
-  const title = listingTitle(item)
-  const description = listingDescription(item)
+  const market = normalizeMarket(item.category || item.market || '')
+  const title = listingTitle({ ...item, category: market })
+  const description = listingDescription({ ...item, category: market })
   const image = httpsImage(item.image || item.images?.[0])
-  const url = `${PRODUCTION_ORIGIN}/item/${encodeURIComponent(id)}`
-  const price = Number(item.price)
-  const amount = Number.isFinite(price) && price >= 0 ? price.toFixed(2) : '0.00'
-  const keywords = (item.tags || []).map((tag) => seoText(tag)).filter(Boolean).join(', ')
-  const schema: Record<string, unknown> = {
-    '@context': 'https://schema.org',
-    '@type': 'Product',
-    name: seoText(item.title) || 'Product',
+  const url = `${PRODUCTION_ORIGIN}/item/${encodeURIComponent(item.id)}`
+  return {
+    id: item.id,
+    title,
     description,
-    image: [image],
-    sku: id,
-    category: seoText(item.category || item.market || 'Digital file'),
-    brand: { '@type': 'Brand', name: seoText(item.seller) || 'RGM' },
-    offers: {
-      '@type': 'Offer',
-      url,
-      price: amount,
-      priceCurrency: 'USD',
-      availability: 'https://schema.org/InStock',
-    },
+    image,
+    url,
+    category: market,
+    categorySlug: marketToSlug(market),
   }
-  if (keywords) schema.keywords = keywords
-  return { id, title, description, image, url, schema }
 }
 
 function setMeta(attr: 'name' | 'property', key: string, content: string) {
@@ -130,8 +127,7 @@ function setCanonical(href: string) {
 }
 
 function setJsonLd(data: Record<string, unknown> | null) {
-  const marker = 'rgm-product-jsonld'
-  let node = document.getElementById(marker) as HTMLScriptElement | null
+  let node = document.getElementById('rgm-page-jsonld') as HTMLScriptElement | null
   if (!data) {
     node?.remove()
     return
@@ -139,17 +135,31 @@ function setJsonLd(data: Record<string, unknown> | null) {
   if (!node) {
     node = document.createElement('script')
     node.type = 'application/ld+json'
-    node.id = marker
+    node.id = 'rgm-page-jsonld'
     document.head.appendChild(node)
   }
-  node.textContent = JSON.stringify(data)
+  node.textContent = JSON.stringify(data).replace(/</g, '\\u003c')
 }
 
-/** Client-side tags for deep links / SPA navigation. Mirrors server headFor(). */
+const homeTitle = 'RGM — Royal Grand Market'
+const homeDescription =
+  'Free and paid digital templates, faceless videos, and downloads from RGM Official and approved sellers. Instant download on Royal Grand Market.'
+
+function applyHomeHead() {
+  document.title = homeTitle
+  setMeta('name', 'description', homeDescription)
+  setCanonical(`${PRODUCTION_ORIGIN}/`)
+  setMeta('property', 'og:type', 'website')
+  setMeta('property', 'og:title', homeTitle)
+  setMeta('property', 'og:description', homeDescription)
+  setMeta('property', 'og:url', `${PRODUCTION_ORIGIN}/`)
+  setJsonLd(null)
+}
+
 export function useListingSeo(item: Listing | SeoListingInput | null | undefined) {
   useEffect(() => {
     if (!item?.id || !item.title) {
-      setJsonLd(null)
+      applyHomeHead()
       return
     }
     const seo = listingSeo({
@@ -164,8 +174,8 @@ export function useListingSeo(item: Listing | SeoListingInput | null | undefined
       tags: item.tags,
       image: 'image' in item ? String(item.image || '') : '',
       images: 'gallery' in item && Array.isArray((item as Listing).gallery) ? (item as Listing).gallery : undefined,
+      subcategory: 'subcategory' in item ? String(item.subcategory || '') : '',
     })
-    const previous = document.title
     document.title = seo.title
     setMeta('name', 'description', seo.description)
     setCanonical(seo.url)
@@ -178,10 +188,44 @@ export function useListingSeo(item: Listing | SeoListingInput | null | undefined
     setMeta('name', 'twitter:title', seo.title)
     setMeta('name', 'twitter:description', seo.description)
     setMeta('name', 'twitter:image', seo.image)
-    setJsonLd(seo.schema)
+    setJsonLd({
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: cleanTitle(item.title) || item.title,
+      description: seo.description,
+      sku: item.id,
+      offers: {
+        '@type': 'Offer',
+        price: Number(item.price).toFixed(2),
+        priceCurrency: 'USD',
+        availability: 'https://schema.org/InStock',
+        url: seo.url,
+      },
+    })
     return () => {
-      document.title = previous
-      setJsonLd(null)
+      applyHomeHead()
     }
   }, [item])
+}
+
+export function useCategorySeo(market: string | null | undefined) {
+  useEffect(() => {
+    if (!market || market === 'All') {
+      applyHomeHead()
+      return
+    }
+    const normalized = normalizeMarket(market)
+    const slug = marketToSlug(normalized)
+    const title = `${normalized} | Royal Grand Market`
+    const description = `Browse ${normalized.toLowerCase()} digital downloads on Royal Grand Market. Instant download from RGM Official and approved sellers.`
+    document.title = title
+    setMeta('name', 'description', description)
+    setCanonical(`${PRODUCTION_ORIGIN}/c/${slug}`)
+    setMeta('property', 'og:title', title)
+    setMeta('property', 'og:description', description)
+    setMeta('property', 'og:url', `${PRODUCTION_ORIGIN}/c/${slug}`)
+    return () => {
+      applyHomeHead()
+    }
+  }, [market])
 }

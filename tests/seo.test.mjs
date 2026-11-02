@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { normalizeMarket } from '../seo/categories.mjs'
+import { publicListings } from '../seo/data.mjs'
+import { productHead, productTitleText } from '../seo/head.mjs'
+import { cleanTitle, esc, seoText, slugify } from '../seo/text.mjs'
+
+test('cleanTitle strips trailing brand', () => {
+  assert.equal(cleanTitle('Daily Planner | Royal Grand Market'), 'Daily Planner')
+  assert.equal(cleanTitle('Clip Pack - RGM'), 'Clip Pack')
+  assert.equal(cleanTitle('  Budget  PDF  '), 'Budget PDF')
+})
+
+test('seoText removes URLs and respects length', () => {
+  const text = seoText('Nice file https://drive.google.com/x and more words here for length testing purpose of meta', 40)
+  assert.equal(text.includes('http'), false)
+  assert.ok(text.length <= 41)
+})
+
+test('slugify is lowercase ascii', () => {
+  assert.equal(slugify('Free Faceless B-Roll!!!'), 'free-faceless-b-roll')
+})
+
+test('title length rule keeps product title first', () => {
+  const long = 'A'.repeat(80)
+  const title = productTitleText({ title: long, free: true, price: 0 })
+  assert.ok(title.startsWith('A'))
+  assert.ok(title.length <= 65)
+  assert.ok(title.includes('Free download'))
+})
+
+test('escapes HTML specials', () => {
+  assert.equal(esc(`<b>&"'`), '&lt;b&gt;&amp;&quot;&#39;')
+  const head = productHead({
+    id: 'x1',
+    title: 'A <script> title',
+    seller: 'RGM Official',
+    price: 0,
+    free: true,
+    category: 'Graphics & SVGs',
+    categorySlug: 'graphics-svgs',
+    subcategory: '',
+    tags: ['a'],
+    description: 'Hello & welcome',
+    images: ['https://cdn.example/a.jpg'],
+    demoUrl: '',
+    isVideo: false,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  })
+  assert.equal(head.includes('<script> title'), false)
+  assert.ok(head.includes('\\u003c') || head.includes('&lt;'))
+})
+
+test('publicListings shelf rules', () => {
+  const desk = {
+    'rgm-official-assets': { payload: [], updatedAt: '2026-01-01T00:00:00.000Z' },
+    'rgm-seller-listings': {
+      payload: [
+        {
+          id: 'ok-1',
+          title: 'Visible',
+          seller: 'Good Shop',
+          price: 5,
+          category: 'Planners & trackers',
+          tags: [],
+          thumbs: ['https://cdn.example/a.jpg'],
+          description: 'Nice',
+          fileUrl: 'https://cdn.example/file.zip',
+        },
+        {
+          id: 'hidden-1',
+          title: 'Hidden',
+          seller: 'Good Shop',
+          price: 1,
+          category: 'Planners & trackers',
+          tags: [],
+          thumbs: ['https://cdn.example/a.jpg'],
+          description: 'Nice',
+          fileUrl: 'https://cdn.example/file.zip',
+        },
+        {
+          id: 'held-1',
+          title: 'Held',
+          seller: 'Held Shop',
+          price: 1,
+          category: 'Planners & trackers',
+          tags: [],
+          thumbs: ['https://cdn.example/a.jpg'],
+          description: 'Nice',
+          fileUrl: 'https://cdn.example/file.zip',
+        },
+        {
+          id: 'blocked-1',
+          title: 'Blocked',
+          seller: 'Bad Shop',
+          price: 1,
+          category: 'Planners & trackers',
+          tags: [],
+          thumbs: ['https://cdn.example/a.jpg'],
+          description: 'Nice',
+          fileUrl: 'https://cdn.example/file.zip',
+        },
+        {
+          id: 'unapproved-1',
+          title: 'Pending',
+          seller: 'Pending Shop',
+          price: 1,
+          category: 'Planners & trackers',
+          tags: [],
+          thumbs: ['https://cdn.example/a.jpg'],
+          description: 'Nice',
+          fileUrl: 'https://cdn.example/file.zip',
+        },
+        {
+          id: 'copy-1',
+          title: 'Copy',
+          seller: 'Good Shop',
+          price: 1,
+          category: 'Planners & trackers',
+          tags: [],
+          thumbs: ['https://cdn.example/a.jpg'],
+          description: 'Nice',
+          fileUrl: 'https://cdn.example/file.zip',
+        },
+        {
+          id: 'ok-1',
+          title: 'Duplicate id',
+          seller: 'Good Shop',
+          price: 9,
+          category: 'Planners & trackers',
+          tags: [],
+          thumbs: ['https://cdn.example/a.jpg'],
+          description: 'Nice',
+          fileUrl: 'https://cdn.example/file.zip',
+        },
+      ],
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    },
+    'rgm-shops': {
+      payload: [
+        { name: 'Good Shop', status: 'approved' },
+        { name: 'Bad Shop', status: 'blocked' },
+        { name: 'Pending Shop', status: 'pending' },
+        { name: 'Held Shop', status: 'approved' },
+      ],
+      updatedAt: '',
+    },
+    'rgm-catalog': {
+      payload: {
+        'hidden-1': { hidden: true, price: null },
+        'ok-1': { hidden: false, price: 2 },
+      },
+      updatedAt: '',
+    },
+    'rgm-seller-holds': { payload: ['Held Shop'], updatedAt: '' },
+    'rgm-copyright': { payload: [{ id: 'copy-1', status: 'copyright' }], updatedAt: '' },
+  }
+
+  const { items } = publicListings(desk)
+  assert.equal(items.length, 1)
+  assert.equal(items[0].id, 'ok-1')
+  assert.equal(items[0].price, 2)
+  assert.equal(normalizeMarket('Faceless video'), 'Faceless video & B-roll')
+})

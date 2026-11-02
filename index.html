@@ -19,6 +19,30 @@
     <meta name="twitter:description" content="Templates with a price. Films in two lengths. Buy digital files from RGM Official and approved sellers." />
     <meta name="twitter:image" content="https://royalgrandmarket.com/og-default.png" />
     <!-- rgm:seo:end -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "name": "Royal Grand Market",
+            "alternateName": "RGM",
+            "url": "https://royalgrandmarket.com/",
+            "logo": "https://royalgrandmarket.com/og-default.png"
+          },
+          {
+            "@type": "WebSite",
+            "name": "Royal Grand Market",
+            "url": "https://royalgrandmarket.com/",
+            "potentialAction": {
+              "@type": "SearchAction",
+              "target": "https://royalgrandmarket.com/?q={search_term_string}",
+              "query-input": "required name=search_term_string"
+            }
+          }
+        ]
+      }
+    </script>
     <style>
       html, body, #root { height: 100%; margin: 0; background: #100e0c; }
       #root:empty { display: grid; place-items: center; color: #f6efe4; font: 520 42px/1 Georgia, serif; }

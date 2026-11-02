@@ -241,9 +241,10 @@ export async function writeSitemap() {
     `User-agent: *
 Allow: /
 Disallow: /admin.html
+Disallow: /api/
 
 Sitemap: ${ORIGIN}/sitemap.xml
-Sitemap: ${ORIGIN}/sitemap-products.xml
+Sitemap: ${ORIGIN}/sitemap-index.xml
 `,
   )
   return urls.length

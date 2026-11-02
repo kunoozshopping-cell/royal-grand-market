@@ -27,7 +27,7 @@ import { builderSlug } from '../libraryCatalog'
 import { pageOf, PageBar, usePage } from '../listPage'
 import { countStat, useImpressions } from '../templateStats'
 import { BlueTick, Icon, Overlay, Photo, Sheet, Stars } from './ui'
-import { useListingSeo } from '../seo'
+import { categoryBySlug, marketToSlug, normalizeMarket as seoNormalizeMarket, useCategorySeo, useListingSeo } from '../seo'
 
 function isHouseListing(item: Listing) {
   return item.seller.toLowerCase() === officialName.toLowerCase()
@@ -159,6 +159,7 @@ function OfficialHouse({
 export function ShopScreen({
   hidden,
   sellerQuery = '',
+  initialCategorySlug = '',
   templateId,
   saved,
   owned,
@@ -177,6 +178,7 @@ export function ShopScreen({
 }: {
   hidden: boolean
   sellerQuery?: string
+  initialCategorySlug?: string
   templateId: string | null
   saved: string[]
   owned: string[]
@@ -197,7 +199,24 @@ export function ShopScreen({
   useEffect(() => {
     if (sellerQuery) setQuery(sellerQuery)
   }, [sellerQuery])
-  const [category, setCategory] = useState<(typeof marketCategories)[number]>('All')
+  const starterCategory = (() => {
+    const cat = categoryBySlug(initialCategorySlug)
+    if (!cat) return 'All' as (typeof marketCategories)[number]
+    return (marketCategories.includes(cat.market as (typeof marketCategories)[number])
+      ? cat.market
+      : 'All') as (typeof marketCategories)[number]
+  })()
+  const [category, setCategory] = useState<(typeof marketCategories)[number]>(starterCategory)
+  const [categorySeeded, setCategorySeeded] = useState(Boolean(initialCategorySlug))
+  useEffect(() => {
+    if (categorySeeded || !initialCategorySlug) return
+    const cat = categoryBySlug(initialCategorySlug)
+    if (!cat) return
+    if (marketCategories.includes(cat.market as (typeof marketCategories)[number])) {
+      setCategory(cat.market as (typeof marketCategories)[number])
+      setCategorySeeded(true)
+    }
+  }, [initialCategorySlug, categorySeeded])
   const [subFilter, setSubFilter] = useState('All')
   const [buyerView, setBuyerView] = useState<'shop' | 'downloads' | 'favorites' | 'reviews'>('shop')
   const [redeemOpen, setRedeemOpen] = useState(false)
@@ -240,6 +259,7 @@ export function ShopScreen({
   const listing =
     shelf.find((item) => item.id === templateId) ??
     (ownedFile ? { ...ownedFile, price: typeof ownedPrice === 'number' ? ownedPrice : ownedFile.price } : null)
+  useCategorySeo(!listing && category !== 'All' ? category : null)
 
   function chargeFor(item: Listing) {
     if (item.price === 0) return 0
@@ -568,11 +588,22 @@ export function ShopScreen({
                       {item.seller}
                       <BlueTick on={verified.has(item.seller.toLowerCase())} />
                     </div>
-                    <div className="meta-line">
-                      <Stars value={score.average} />
-                      <span>({score.count})</span>
-                      <span>· {likeCount} {likeCount === 1 ? 'like' : 'likes'}</span>
-                    </div>
+                    {(score.count > 0 || likeCount > 0) && (
+                      <div className="meta-line">
+                        {score.count > 0 && (
+                          <>
+                            <Stars value={score.average} />
+                            <span>({score.count})</span>
+                          </>
+                        )}
+                        {likeCount > 0 && (
+                          <span>
+                            {score.count > 0 ? '· ' : ''}
+                            {likeCount} {likeCount === 1 ? 'like' : 'likes'}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <div className="pcard-foot">
                       <div className={`cost ${item.price === 0 ? 'is-free' : ''}`}>
                         {chargeFor(item) < item.price && <span className="price-was">{money(item.price)}</span>}
@@ -619,6 +650,22 @@ export function ShopScreen({
         <ProductDetail
           key={listing.id}
           item={listing}
+          related={shelf
+            .filter(
+              (row) =>
+                row.id !== listing.id &&
+                seoNormalizeMarket(row.market) === seoNormalizeMarket(listing.market),
+            )
+            .slice(0, 8)}
+          onOpenRelated={onOpen}
+          onOpenCategory={(market) => {
+            if (marketCategories.includes(market as (typeof marketCategories)[number])) {
+              setCategory(market as (typeof marketCategories)[number])
+              setSubFilter('All')
+              window.history.replaceState(null, '', `/c/${marketToSlug(market)}`)
+            }
+            onBack()
+          }}
           saved={saved.includes(listing.id)}
           owned={owned.includes(listing.id)}
           order={orders.find((order) => order.listingId === listing.id && !order.refunded)}
@@ -819,6 +866,9 @@ function OfficialShelf({
 
 function ProductDetail({
   item,
+  related = [],
+  onOpenRelated,
+  onOpenCategory,
   saved,
   owned,
   order,
@@ -840,6 +890,9 @@ function ProductDetail({
   refundWindow,
 }: {
   item: Listing
+  related?: Listing[]
+  onOpenRelated?: (id: string) => void
+  onOpenCategory?: (market: string) => void
   saved: boolean
   owned: boolean
   order?: Purchase
@@ -1108,6 +1161,27 @@ function ProductDetail({
           </div>
         )}
         <div className="detail-body">
+          <nav className="seo-crumb" aria-label="Breadcrumb">
+            <a
+              href="/"
+              onClick={(event) => {
+                event.preventDefault()
+                onBack()
+              }}
+            >
+              Home
+            </a>
+            <span> › </span>
+            <a
+              href={`/c/${marketToSlug(normalizeMarket(item.market))}`}
+              onClick={(event) => {
+                event.preventDefault()
+                onOpenCategory?.(normalizeMarket(item.market))
+              }}
+            >
+              {marketLabel(normalizeMarket(item.market))}
+            </a>
+          </nav>
           <p className="kicker dark">
             {isFacelessListing(item.market)
               ? 'Faceless AI Video / B-Roll Asset'
@@ -1126,7 +1200,19 @@ function ProductDetail({
                 <BlueTick on={verified} />
               </strong>
               <span>
-                <Stars value={score.average} /> {score.average} · {score.count} reviews · {item.sold.toLocaleString()} sold
+                {score.count > 0 || item.sold > 0 ? (
+                  <>
+                    {score.count > 0 && (
+                      <>
+                        <Stars value={score.average} /> {score.average} · {score.count} reviews
+                      </>
+                    )}
+                    {score.count > 0 && item.sold > 0 ? ' · ' : ''}
+                    {item.sold > 0 ? `${item.sold.toLocaleString()} sold` : ''}
+                  </>
+                ) : (
+                  'New on RGM'
+                )}
               </span>
             </p>
           </div>
@@ -1319,6 +1405,35 @@ function ProductDetail({
               </blockquote>
             ))}
           </div>
+
+          {related.length > 0 && (
+            <section className="related-block">
+              <h2>More like this</h2>
+              <div className="grid">
+                {related.map((row) => (
+                  <article key={row.id} className="pcard" data-listing-id={row.id}>
+                    <a
+                      className="pcard-hit"
+                      href={`/item/${encodeURIComponent(row.id)}`}
+                      onClick={(event) => {
+                        event.preventDefault()
+                        onOpenRelated?.(row.id)
+                      }}
+                    >
+                      <div className="pcard-img" style={{ background: row.tone }}>
+                        <Photo src={row.image} alt={row.title} />
+                      </div>
+                      <div className="pcard-body">
+                        <h3>{row.title}</h3>
+                        <div className="seller">{row.seller}</div>
+                        <div className={`cost ${row.price === 0 ? 'is-free' : ''}`}>{row.price === 0 ? 'Free' : money(row.price)}</div>
+                      </div>
+                    </a>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
 
           <details className="report-box">
             <summary>Report this file</summary>

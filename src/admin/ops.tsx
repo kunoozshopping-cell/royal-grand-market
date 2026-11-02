@@ -53,12 +53,20 @@ function GooglePreviewBox({
   price,
   category,
   listingId,
+  tags = '',
+  coverHttps = false,
+  demoHttps = false,
+  peers = [],
 }: {
   title: string
   description: string
   price: number
   category: string
   listingId?: string
+  tags?: string
+  coverHttps?: boolean
+  demoHttps?: boolean
+  peers?: { id: string; title: string }[]
 }) {
   const input = {
     id: listingId || 'new',
@@ -74,6 +82,21 @@ function GooglePreviewBox({
   const titleLen = seoText(title).length
   const descLen = seoText(description).length
   const pathId = listingId || '(id after publish)'
+  const titleKey = seoText(title).toLowerCase()
+  const warnings: string[] = []
+  if (/\b(royal grand market|rgm)\b/i.test(title)) warnings.push('Brand is added automatically')
+  const dup = peers.find((row) => {
+    if (listingId && row.id === listingId) return false
+    const other = seoText(row.title).toLowerCase()
+    if (!titleKey || !other) return false
+    return other === titleKey || other.includes(titleKey) || titleKey.includes(other)
+  })
+  if (dup) warnings.push(`Possible duplicate of ${dup.title} (${dup.id})`)
+  if (!seoText(tags)) warnings.push('Add 5–8 English tags')
+  if (!coverHttps) warnings.push('Add a cover photo (1200×900, 4:3)')
+  if (/faceless|b-roll|b roll|video/i.test(category) && !demoHttps) {
+    warnings.push('Add a watermarked demo for Google Video')
+  }
   return (
     <div className="google-preview" aria-live="polite">
       <p className="google-preview-label">Google preview</p>
@@ -84,6 +107,13 @@ function GooglePreviewBox({
         <span className={titleLen > 60 ? 'over' : ''}>title {titleLen}/60</span>
         <span className={descLen > 155 ? 'over' : ''}>description {descLen}/155</span>
       </p>
+      {warnings.length > 0 && (
+        <ul className="google-preview-warn">
+          {warnings.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
@@ -1709,6 +1739,10 @@ export function OfficialDesk({
         description={blurb}
         price={Number(price) || 0}
         category={assetCategory}
+        tags={tags}
+        coverHttps={Boolean(thumbUrls[0] || /^https:\/\//i.test(coverLink.trim()))}
+        demoHttps={Boolean(demo || /^https:\/\//i.test(demoLink.trim()))}
+        peers={assets.map((asset) => ({ id: asset.id, title: asset.title }))}
       />
       <TagKeywordsField value={tags} onChange={setTags} hint="wedding, card, print, gold, template" />
       <label className="field">

@@ -34,6 +34,8 @@ clearSamples()
 function sharePath() {
   const path = window.location.pathname
   if (path === '/builder') return { kind: 'builder' as const, slug: '' }
+  const category = path.match(/^\/c\/([^/]+)\/?$/)
+  if (category) return { kind: 'category' as const, slug: decodeURIComponent(category[1]) }
   const shop = path.match(/^\/shop\/([^/]+)\/?$/)
   if (shop) return { kind: 'shop' as const, slug: decodeURIComponent(shop[1]) }
   const channel = path.match(/^\/@([^/]+)\/?$/)
@@ -46,7 +48,7 @@ function sharePath() {
 export default function App() {
   const shared = sharePath()
   const [tab, setTab] = useState<Tab>(
-    shared?.kind === 'shop' || shared?.kind === 'builder' || shared?.kind === 'item'
+    shared?.kind === 'shop' || shared?.kind === 'builder' || shared?.kind === 'item' || shared?.kind === 'category'
       ? 'shop'
       : shared?.kind === 'channel'
         ? 'long'
@@ -366,6 +368,7 @@ export default function App() {
           <ShopScreen
             hidden={tab !== 'shop'}
             sellerQuery={shopQuery}
+            initialCategorySlug={shared?.kind === 'category' ? shared.slug : ''}
             templateId={templateId}
             saved={saved}
             owned={owned}

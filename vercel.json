@@ -1,15 +1,53 @@
 {
+  "crons": [
+    {
+      "path": "/api/indexnow",
+      "schedule": "0 3 * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/item/:id",
-      "destination": "/api/item-seo?id=:id"
+      "destination": "/api/render-item?id=:id"
+    },
+    {
+      "source": "/c/:slug",
+      "destination": "/api/render-category?slug=:slug"
+    },
+    {
+      "source": "/shop/:slug",
+      "destination": "/api/render-shop?slug=:slug"
+    },
+    {
+      "source": "/",
+      "destination": "/api/render-home"
+    },
+    {
+      "source": "/sitemap-index.xml",
+      "destination": "/api/sitemap-index"
     },
     {
       "source": "/sitemap-products.xml",
       "destination": "/api/sitemap-products"
     },
     {
-      "source": "/((?!studio/|admin\\.html$|google[^/]+\\.html$|free-[^/]+\\.html$|sitemap\\.xml$|sitemap-products\\.xml$|robots\\.txt$|favicon\\.ico$|favicon\\.svg$|favicon-.*\\.png$|apple-touch-icon\\.png$|og-default\\.png$).*)",
+      "source": "/sitemap-categories.xml",
+      "destination": "/api/sitemap-categories"
+    },
+    {
+      "source": "/sitemap-shops.xml",
+      "destination": "/api/sitemap-shops"
+    },
+    {
+      "source": "/sitemap-videos.xml",
+      "destination": "/api/sitemap-videos"
+    },
+    {
+      "source": "/:key((?!robots$)[A-Za-z0-9_-]{8,}).txt",
+      "destination": "/api/indexnow-key?key=:key"
+    },
+    {
+      "source": "/((?!studio/|admin\\.html$|google[^/]+\\.html$|free-[^/]+\\.html$|sitemap\\.xml$|sitemap-index\\.xml$|sitemap-products\\.xml$|sitemap-categories\\.xml$|sitemap-shops\\.xml$|sitemap-videos\\.xml$|robots\\.txt$|favicon\\.ico$|favicon\\.svg$|favicon-.*\\.png$|apple-touch-icon\\.png$|og-default\\.png$).*)",
       "destination": "/index.html"
     }
   ]

@@ -172,6 +172,13 @@ img { display: block; width: 100%; height: 100%; object-fit: cover; }
   color: var(--muted);
 }
 .google-preview-counts .over { color: #b45309; font-weight: 650; }
+.google-preview-warn {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: #b45309;
+  font-size: 12px;
+  line-height: 1.45;
+}
 .tag-keywords input {
   border-color: var(--pine);
   background: #f3f7f4;

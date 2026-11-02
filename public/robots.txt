@@ -1,6 +1,7 @@
 User-agent: *
 Allow: /
 Disallow: /admin.html
+Disallow: /api/
 
 Sitemap: https://royalgrandmarket.com/sitemap.xml
-Sitemap: https://royalgrandmarket.com/sitemap-products.xml
+Sitemap: https://royalgrandmarket.com/sitemap-index.xml
