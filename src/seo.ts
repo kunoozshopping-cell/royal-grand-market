@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { normalizeMarket } from './catalogTaxonomy'
 import type { Listing } from './data'
-import { categoryBySlug, marketToSlug } from './seoCategories'
+import { categoryBySlug, marketToSlug, SEO_CATEGORIES } from './seoCategories'
 import { PRODUCTION_ORIGIN } from './siteUrl'
 
 export { categoryBySlug, marketToSlug, normalizeMarket }
@@ -75,7 +75,6 @@ function trimTrailingSeparators(title: string) {
 
 function shortenProductTitle(raw: string, max: number) {
   if (raw.length <= max) return trimTrailingSeparators(raw)
-  // Only spaced separators — never cut inside ratios like 9:16 or 4:3
   const seps = [' | ', ' – ', ' - ', ': ']
   let best = ''
   for (const sep of seps) {
@@ -166,6 +165,9 @@ function setCanonical(href: string) {
 function setJsonLd(data: Record<string, unknown> | null) {
   let node = document.getElementById('rgm-page-jsonld') as HTMLScriptElement | null
   if (!data) {
+    // Never strip Product/Collection JSON-LD while still on item/category/shop URLs.
+    const path = typeof window !== 'undefined' ? window.location.pathname : ''
+    if (/^\/(item|c|shop)(\/|$)/.test(path)) return
     node?.remove()
     return
   }
@@ -190,79 +192,180 @@ function applyHomeHead() {
   setMeta('property', 'og:title', homeTitle)
   setMeta('property', 'og:description', homeDescription)
   setMeta('property', 'og:url', `${PRODUCTION_ORIGIN}/`)
+  setMeta('name', 'twitter:title', homeTitle)
+  setMeta('name', 'twitter:description', homeDescription)
   setJsonLd(null)
 }
 
-export function useListingSeo(item: Listing | SeoListingInput | null | undefined) {
-  useEffect(() => {
-    if (!item?.id || !item.title) {
-      applyHomeHead()
-      return
-    }
-    const seo = listingSeo({
-      id: item.id,
-      title: item.title,
-      price: item.price,
-      seller: item.seller,
-      category: 'category' in item ? String((item as SeoListingInput).category || '') : '',
-      market: 'market' in item ? String(item.market || '') : '',
-      blurb: 'blurb' in item ? String(item.blurb || '') : '',
-      description: 'description' in item ? String((item as SeoListingInput).description || '') : '',
-      tags: item.tags,
-      image: 'image' in item ? String(item.image || '') : '',
-      images: 'gallery' in item && Array.isArray((item as Listing).gallery) ? (item as Listing).gallery : undefined,
-      subcategory: 'subcategory' in item ? String(item.subcategory || '') : '',
-    })
-    document.title = seo.title
-    setMeta('name', 'description', seo.description)
-    setCanonical(seo.url)
-    setMeta('property', 'og:type', 'product')
-    setMeta('property', 'og:title', seo.title)
-    setMeta('property', 'og:description', seo.description)
-    setMeta('property', 'og:url', seo.url)
-    setMeta('property', 'og:image', seo.image)
-    setMeta('name', 'twitter:card', 'summary_large_image')
-    setMeta('name', 'twitter:title', seo.title)
-    setMeta('name', 'twitter:description', seo.description)
-    setMeta('name', 'twitter:image', seo.image)
-    setJsonLd({
-      '@context': 'https://schema.org',
-      '@type': 'Product',
-      name: cleanTitle(item.title) || item.title,
-      description: seo.description,
-      sku: item.id,
-      offers: {
-        '@type': 'Offer',
-        price: Number(item.price).toFixed(2),
-        priceCurrency: 'USD',
-        availability: 'https://schema.org/InStock',
-        url: seo.url,
-      },
-    })
-    return () => {
-      applyHomeHead()
-    }
-  }, [item])
+function applyProductHead(item: SeoListingInput) {
+  const seo = listingSeo(item)
+  document.title = seo.title
+  setMeta('name', 'description', seo.description)
+  setCanonical(seo.url)
+  setMeta('property', 'og:type', 'product')
+  setMeta('property', 'og:title', seo.title)
+  setMeta('property', 'og:description', seo.description)
+  setMeta('property', 'og:url', seo.url)
+  setMeta('property', 'og:image', seo.image)
+  setMeta('name', 'twitter:card', 'summary_large_image')
+  setMeta('name', 'twitter:title', seo.title)
+  setMeta('name', 'twitter:description', seo.description)
+  setMeta('name', 'twitter:image', seo.image)
+  setJsonLd({
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: cleanTitle(item.title) || item.title,
+    description: seo.description,
+    sku: item.id,
+    offers: {
+      '@type': 'Offer',
+      price: Number(item.price).toFixed(2),
+      priceCurrency: 'USD',
+      availability: 'https://schema.org/InStock',
+      url: seo.url,
+    },
+  })
 }
 
-export function useCategorySeo(market: string | null | undefined) {
+function applyCategoryHead(marketOrSlug: string) {
+  const fromSlug = categoryBySlug(marketOrSlug)
+  const fromMarket = SEO_CATEGORIES.find((row) => row.market === normalizeMarket(marketOrSlug))
+  const known = fromSlug || fromMarket
+  const market = known?.market || normalizeMarket(marketOrSlug)
+  const slug = known?.slug || marketToSlug(market)
+  const title = known?.title || `${market} | Royal Grand Market`
+  const description =
+    known?.description ||
+    `Browse ${market.toLowerCase()} digital downloads on Royal Grand Market. Instant download from RGM Official and approved sellers.`
+  const url = `${PRODUCTION_ORIGIN}/c/${slug}`
+  document.title = title
+  setMeta('name', 'description', description)
+  setCanonical(url)
+  setMeta('property', 'og:type', 'website')
+  setMeta('property', 'og:title', title)
+  setMeta('property', 'og:description', description)
+  setMeta('property', 'og:url', url)
+  setMeta('name', 'twitter:title', title)
+  setMeta('name', 'twitter:description', description)
+  setJsonLd({
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: title,
+    description,
+    url,
+  })
+}
+
+function applyShopHead(shopName: string) {
+  const name = shopName.trim() || 'Shop'
+  const title = `${name} shop | Royal Grand Market`
+  const description = seoText(`Digital downloads from ${name} on Royal Grand Market.`, 155)
+  const url = `${PRODUCTION_ORIGIN}/shop/${encodeURIComponent(name)}`
+  document.title = title
+  setMeta('name', 'description', description)
+  setCanonical(url)
+  setMeta('property', 'og:type', 'website')
+  setMeta('property', 'og:title', title)
+  setMeta('property', 'og:description', description)
+  setMeta('property', 'og:url', url)
+  setMeta('name', 'twitter:title', title)
+  setMeta('name', 'twitter:description', description)
+  setJsonLd({
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: title,
+    description,
+    url,
+  })
+}
+
+export type PageSeoState = {
+  pathname?: string
+  listing?: SeoListingInput | Listing | null
+  categoryMarket?: string | null
+  shopName?: string | null
+}
+
+/**
+ * Single source of truth for document head. Driven by the current URL.
+ * Never writes the home head while on /item/, /c/, or /shop/.
+ * Until a listing is known on /item/<id>, leaves the server-rendered head untouched.
+ */
+export function syncDocumentHead(state: PageSeoState = {}) {
+  if (typeof document === 'undefined') return
+  const pathname = state.pathname ?? (typeof window !== 'undefined' ? window.location.pathname : '/')
+
+  const itemMatch = pathname.match(/^\/item\/([^/]+)\/?$/)
+  if (itemMatch) {
+    const listing = state.listing
+    if (listing?.id && listing.title) {
+      applyProductHead({
+        id: listing.id,
+        title: listing.title,
+        price: listing.price,
+        seller: listing.seller,
+        category: 'category' in listing ? String((listing as SeoListingInput).category || '') : '',
+        market: 'market' in listing ? String(listing.market || '') : '',
+        blurb: 'blurb' in listing ? String(listing.blurb || '') : '',
+        description: 'description' in listing ? String((listing as SeoListingInput).description || '') : '',
+        tags: listing.tags,
+        image: 'image' in listing ? String(listing.image || '') : '',
+        images: 'gallery' in listing && Array.isArray((listing as Listing).gallery) ? (listing as Listing).gallery : undefined,
+        subcategory: 'subcategory' in listing ? String(listing.subcategory || '') : '',
+      })
+    }
+    return
+  }
+
+  const categoryMatch = pathname.match(/^\/c\/([^/]+)\/?$/)
+  if (categoryMatch) {
+    const slug = decodeURIComponent(categoryMatch[1])
+    applyCategoryHead(state.categoryMarket || slug)
+    return
+  }
+
+  const shopMatch = pathname.match(/^\/shop\/([^/]+)\/?$/)
+  if (shopMatch) {
+    const slug = decodeURIComponent(shopMatch[1])
+    applyShopHead(state.shopName || slug)
+    return
+  }
+
+  if (pathname === '/' || pathname === '') {
+    applyHomeHead()
+  }
+}
+
+/** One URL-driven head sync for the buyer app. No cleanup that writes home head. */
+export function usePageSeo(state: Omit<PageSeoState, 'pathname'> = {}) {
+  const listing = state.listing
+  const categoryMarket = state.categoryMarket
+  const shopName = state.shopName
+
   useEffect(() => {
-    if (!market || market === 'All') {
-      applyHomeHead()
-      return
+    function run() {
+      syncDocumentHead({
+        pathname: window.location.pathname,
+        listing,
+        categoryMarket,
+        shopName,
+      })
     }
-    const normalized = normalizeMarket(market)
-    const slug = marketToSlug(normalized)
-    const title = `${normalized} | Royal Grand Market`
-    const description = `Browse ${normalized.toLowerCase()} digital downloads on Royal Grand Market. Instant download from RGM Official and approved sellers.`
-    document.title = title
-    setMeta('name', 'description', description)
-    setCanonical(`${PRODUCTION_ORIGIN}/c/${slug}`)
-    setMeta('property', 'og:title', title)
-    setMeta('property', 'og:description', description)
-    setMeta('property', 'og:url', `${PRODUCTION_ORIGIN}/c/${slug}`)
+    run()
+    window.addEventListener('popstate', run)
     return () => {
-      applyHomeHead()
+      window.removeEventListener('popstate', run)
+      // Do not apply home head here — parent/child cleanup order was overwriting product SEO.
     }
-  }, [market])
+  }, [listing, categoryMarket, shopName])
+}
+
+/** @deprecated Use usePageSeo — kept as a thin alias for product pages. */
+export function useListingSeo(item: Listing | SeoListingInput | null | undefined) {
+  usePageSeo({ listing: item })
+}
+
+/** @deprecated Use usePageSeo — kept as a thin alias for category views. */
+export function useCategorySeo(market: string | null | undefined) {
+  usePageSeo({ categoryMarket: market })
 }

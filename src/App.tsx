@@ -66,6 +66,32 @@ export default function App() {
     startImpressionWatch()
   }, [])
   useEffect(() => {
+    function onPop() {
+      const next = sharePath()
+      if (next?.kind === 'item') {
+        setTemplateId(next.slug)
+        setTab('shop')
+        return
+      }
+      if (next?.kind === 'shop') {
+        setTemplateId(null)
+        setShopQuery(next.slug.replace(/-/g, ' '))
+        setTab('shop')
+        return
+      }
+      if (next?.kind === 'category') {
+        setTemplateId(null)
+        setTab('shop')
+        return
+      }
+      if (window.location.pathname === '/' || window.location.pathname === '') {
+        setTemplateId(null)
+      }
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  useEffect(() => {
     setSeen((current) => {
       if (current.has(tab)) return current
       const next = new Set(current)
@@ -260,6 +286,8 @@ export default function App() {
   }
 
   function openTemplate(id: string) {
+    const path = `/item/${encodeURIComponent(id)}`
+    if (window.location.pathname !== path) window.history.pushState(null, '', path)
     setTemplateId(id)
     setTab('shop')
   }
@@ -267,7 +295,15 @@ export default function App() {
   function openShop(name: string) {
     setTemplateId(null)
     setShopQuery(name)
+    const path = `/shop/${encodeURIComponent(name)}`
+    if (window.location.pathname !== path) window.history.pushState(null, '', path)
     setTab('shop')
+  }
+
+  function openItem(id: string) {
+    const path = `/item/${encodeURIComponent(id)}`
+    if (window.location.pathname !== path) window.history.pushState(null, '', path)
+    setTemplateId(id)
   }
 
   function toggleSave(id: string) {
@@ -374,7 +410,7 @@ export default function App() {
             owned={owned}
             orders={orders}
             onToggleSave={toggleSave}
-            onOpen={setTemplateId}
+            onOpen={openItem}
             onBack={() => {
               if (window.location.pathname.startsWith('/item/')) window.history.replaceState(null, '', '/')
               setTemplateId(null)

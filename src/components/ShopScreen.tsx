@@ -27,7 +27,7 @@ import { builderSlug } from '../libraryCatalog'
 import { pageOf, PageBar, usePage } from '../listPage'
 import { countStat, useImpressions } from '../templateStats'
 import { BlueTick, Icon, Overlay, Photo, Sheet, Stars } from './ui'
-import { categoryBySlug, marketToSlug, normalizeMarket as seoNormalizeMarket, useCategorySeo, useListingSeo } from '../seo'
+import { categoryBySlug, cleanTitle, marketToSlug, normalizeMarket as seoNormalizeMarket, usePageSeo } from '../seo'
 
 function isHouseListing(item: Listing) {
   return item.seller.toLowerCase() === officialName.toLowerCase()
@@ -259,7 +259,12 @@ export function ShopScreen({
   const listing =
     shelf.find((item) => item.id === templateId) ??
     (ownedFile ? { ...ownedFile, price: typeof ownedPrice === 'number' ? ownedPrice : ownedFile.price } : null)
-  useCategorySeo(!listing && category !== 'All' ? category : null)
+  // One URL-driven head sync for buy/detail/category/shop. Never write home head from a child cleanup.
+  usePageSeo({
+    listing,
+    categoryMarket: category !== 'All' ? category : null,
+    shopName: sellerQuery || query || null,
+  })
 
   function chargeFor(item: Listing) {
     if (item.price === 0) return 0
@@ -939,7 +944,6 @@ function ProductDetail({
   const hasDemo = Boolean(item.previewVideo)
   const [stage, setStage] = useState<'demo' | 'photo'>(hasDemo ? 'demo' : 'photo')
   const shot = frames[frame] ?? item.image
-  useListingSeo(item)
   useEffect(() => {
     countStat([item.id], 'views')
   }, [item.id])
@@ -1189,7 +1193,7 @@ function ProductDetail({
             {item.subcategory ? ` · ${item.subcategory}` : ''}
             {item.delivery === 'custom' ? ' · Custom service' : ' · Digital download'}
           </p>
-          <h1>{item.title}</h1>
+          <h1>{cleanTitle(item.title) || item.title}</h1>
           <div className="seller-row">
             <span className="avatar-sm" style={{ background: toneFor(item.seller) }}>
               {initials(item.seller)}

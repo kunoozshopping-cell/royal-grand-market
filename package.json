@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test tests/seo.test.mjs",
+    "test": "node --test tests/seo.test.mjs && node --import tsx --test tests/seo-head-sync.test.mjs",
+    "test:e2e": "node --test tests/seo-head.e2e.mjs",
     "yt-server": "node scripts/youtubeDownload.mjs"
   },
   "dependencies": {
@@ -16,10 +17,14 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.64.1",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
     "ffmpeg-static": "^5.3.0",
+    "linkedom": "^0.18.15",
+    "playwright": "^1.64.1",
+    "tsx": "^4.23.15",
     "typescript": "^5.7.3",
     "vite": "^6.2.0"
   }
