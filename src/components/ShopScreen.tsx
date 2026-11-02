@@ -27,6 +27,7 @@ import { builderSlug } from '../libraryCatalog'
 import { pageOf, PageBar, usePage } from '../listPage'
 import { countStat, useImpressions } from '../templateStats'
 import { BlueTick, Icon, Overlay, Photo, Sheet, Stars } from './ui'
+import { useListingSeo } from '../seo'
 
 function isHouseListing(item: Listing) {
   return item.seller.toLowerCase() === officialName.toLowerCase()
@@ -885,6 +886,7 @@ function ProductDetail({
   const hasDemo = Boolean(item.previewVideo)
   const [stage, setStage] = useState<'demo' | 'photo'>(hasDemo ? 'demo' : 'photo')
   const shot = frames[frame] ?? item.image
+  useListingSeo(item)
   useEffect(() => {
     countStat([item.id], 'views')
   }, [item.id])
@@ -1082,7 +1084,7 @@ function ProductDetail({
                 aria-label="Demo video"
                 onClick={() => setStage('demo')}
               >
-                <img src={item.image || shot} alt="" />
+                <img src={item.image || shot} alt={item.title} />
                 <span className="preview-play" aria-hidden="true">
                   <Icon name="play" size={16} />
                 </span>
@@ -1100,7 +1102,7 @@ function ProductDetail({
                   setFrame(index)
                 }}
               >
-                <img src={src} alt="" />
+                <img src={src} alt={item.title} />
               </button>
             ))}
           </div>
@@ -1414,7 +1416,7 @@ function ProductDetail({
             </button>
           </div>
           <div className="zoom-frame">
-            <img src={shot} alt="" style={{ transform: `scale(${scale})` }} />
+            <img src={shot} alt={item.title} style={{ transform: `scale(${scale})` }} />
             <span className="watermark">Preview</span>
           </div>
         </div>

@@ -243,6 +243,7 @@ Allow: /
 Disallow: /admin.html
 
 Sitemap: ${ORIGIN}/sitemap.xml
+Sitemap: ${ORIGIN}/sitemap-products.xml
 `,
   )
   return urls.length

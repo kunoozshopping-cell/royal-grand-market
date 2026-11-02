@@ -178,7 +178,7 @@ export function HomeScreen({
               {pageOf(results, resultPage).map((item) => (
                 <button key={item.id} type="button" className="result" data-listing-id={item.id} onClick={() => onOpenTemplate(item.id)}>
                   <span className="result-img" style={{ background: item.tone }}>
-                    <Photo src={item.image} alt="" />
+                    <Photo src={item.image} alt={item.title} />
                   </span>
                   <span>
                     <strong>{item.title}</strong>

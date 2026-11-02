@@ -1,7 +1,15 @@
 {
   "rewrites": [
     {
-      "source": "/((?!studio/|admin\\.html$|google[^/]+\\.html$|free-[^/]+\\.html$|sitemap\\.xml$|robots\\.txt$|favicon\\.ico$|favicon\\.svg$|favicon-.*\\.png$|apple-touch-icon\\.png$).*)",
+      "source": "/item/:id",
+      "destination": "/api/item-seo?id=:id"
+    },
+    {
+      "source": "/sitemap-products.xml",
+      "destination": "/api/sitemap-products"
+    },
+    {
+      "source": "/((?!studio/|admin\\.html$|google[^/]+\\.html$|free-[^/]+\\.html$|sitemap\\.xml$|sitemap-products\\.xml$|robots\\.txt$|favicon\\.ico$|favicon\\.svg$|favicon-.*\\.png$|apple-touch-icon\\.png$|og-default\\.png$).*)",
       "destination": "/index.html"
     }
   ]

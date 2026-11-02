@@ -3,3 +3,4 @@ Allow: /
 Disallow: /admin.html
 
 Sitemap: https://royalgrandmarket.com/sitemap.xml
+Sitemap: https://royalgrandmarket.com/sitemap-products.xml

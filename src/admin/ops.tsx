@@ -16,6 +16,7 @@ import { COPYRIGHT_BLOCK_MESSAGE, logCopyrightFlag, scanCopyrightText } from '..
 import { CopyrightWarning } from '../components/CopyrightWarning'
 import { postSellerLetter, sendUserNotice, type SellerLetter } from '../sellerMail'
 import type { Purchase } from '../paypal'
+import { listingDescription, listingTitle, seoText } from '../seo'
 import {
   closedSellerNames,
   ensureOfficialShop,
@@ -43,6 +44,48 @@ import {
 
 function pct(value: number) {
   return `${Math.round(value * 100)}%`
+}
+
+/** Display-only Google result preview for the official listing form. */
+function GooglePreviewBox({
+  title,
+  description,
+  price,
+  category,
+  listingId,
+}: {
+  title: string
+  description: string
+  price: number
+  category: string
+  listingId?: string
+}) {
+  const input = {
+    id: listingId || 'new',
+    title: title.trim() || 'Product title',
+    price: Number.isFinite(price) ? price : 0,
+    seller: officialName,
+    category,
+    blurb: description,
+    description,
+  }
+  const pageTitle = listingTitle(input)
+  const meta = listingDescription(input)
+  const titleLen = seoText(title).length
+  const descLen = seoText(description).length
+  const pathId = listingId || '(id after publish)'
+  return (
+    <div className="google-preview" aria-live="polite">
+      <p className="google-preview-label">Google preview</p>
+      <p className="google-preview-title">{pageTitle}</p>
+      <p className="google-preview-url">royalgrandmarket.com/item/{pathId}</p>
+      <p className="google-preview-desc">{meta}</p>
+      <p className="google-preview-counts">
+        <span className={titleLen > 60 ? 'over' : ''}>title {titleLen}/60</span>
+        <span className={descLen > 155 ? 'over' : ''}>description {descLen}/155</span>
+      </p>
+    </div>
+  )
 }
 
 function TagKeywordsField({
@@ -1611,6 +1654,7 @@ export function OfficialDesk({
         <label className="field">
           <span>Title</span>
           <input value={fileTitle} onChange={(event) => setFileTitle(event.target.value)} placeholder="File title" />
+          <span className="field-hint">Write what buyers type in Google, e.g. &apos;Daily Planner 2027 Printable PDF&apos;</span>
         </label>
         <label className="field">
           <span>Product type / category</span>
@@ -1660,6 +1704,12 @@ export function OfficialDesk({
         <span>Short description</span>
         <input value={blurb} onChange={(event) => setBlurb(event.target.value)} placeholder="What the buyer receives" />
       </label>
+      <GooglePreviewBox
+        title={fileTitle}
+        description={blurb}
+        price={Number(price) || 0}
+        category={assetCategory}
+      />
       <TagKeywordsField value={tags} onChange={setTags} hint="wedding, card, print, gold, template" />
       <label className="field">
         <span>
