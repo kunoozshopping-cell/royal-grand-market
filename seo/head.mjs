@@ -2,16 +2,36 @@ import { CATEGORIES, categoryBySlug } from './categories.mjs'
 import { BRAND_SHORT, DEFAULT_IMAGE, ORIGIN, SITE } from './config.mjs'
 import { cleanTitle, esc, firstSentence, jsonLd, seoText, trimAtWord } from './text.mjs'
 
+function shortenProductTitle(raw, max) {
+  if (raw.length <= max) return raw
+  const seps = [' | ', ' – ', ' - ', ':']
+  let best = ''
+  for (const sep of seps) {
+    let idx = raw.lastIndexOf(sep)
+    while (idx > 0) {
+      const candidate = raw.slice(0, idx).trim()
+      if (candidate.length > 0 && candidate.length <= max && candidate.length >= best.length) {
+        best = candidate
+      }
+      idx = raw.lastIndexOf(sep, idx - 1)
+    }
+  }
+  if (best) return best
+  return trimAtWord(raw, max)
+}
+
 export function productTitleText(item) {
   const raw = cleanTitle(item?.title) || 'Product'
-  const suffix = item?.free || Number(item?.price) === 0 ? ' — Free download' : ''
+  const isFree = item?.free || Number(item?.price) === 0
+  const alreadyFree = /\bfree\b/i.test(raw)
+  const suffix = isFree && !alreadyFree ? ' — Free download' : ''
   const brand = ` | ${SITE}`
   let full = `${raw}${suffix}${brand}`
   if (full.length <= 65) return full
   full = `${raw}${suffix}`
   if (full.length <= 65) return full
   const budget = Math.max(20, 65 - suffix.length)
-  return `${trimAtWord(raw, budget)}${suffix}`
+  return `${shortenProductTitle(raw, Math.min(60, budget))}${suffix}`
 }
 
 export function productDescriptionText(item) {
@@ -193,9 +213,9 @@ ${twitterBlock(title, description, image)}
 }
 
 export function homeHead() {
-  const title = `${BRAND_SHORT} — ${SITE}`
+  const title = 'Royal Grand Market (RGM) — Free Templates, Planners & Faceless B-Roll Videos'
   const description =
-    'Free and paid digital templates, faceless videos, and downloads from RGM Official and approved sellers. Instant download on Royal Grand Market.'
+    'Download free digital templates, printable planners, social media kits and faceless 4K vertical B-roll video loops. New files added weekly on Royal Grand Market.'
   const url = `${ORIGIN}/`
   return `    <title>${esc(title)}</title>
     <meta name="description" content="${esc(description)}" />

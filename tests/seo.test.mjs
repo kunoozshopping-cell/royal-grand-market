@@ -29,6 +29,27 @@ test('title length rule keeps product title first', () => {
   assert.ok(title.includes('Free download'))
 })
 
+test('skips Free download suffix when title already has free', () => {
+  const title = productTitleText({
+    title: 'Free Complete Monthly Budget Planner',
+    free: true,
+    price: 0,
+  })
+  assert.equal(title.includes(' — Free download'), false)
+  assert.match(title, /^Free Complete Monthly Budget Planner/)
+})
+
+test('long title cuts at separator before word boundary', () => {
+  const title = productTitleText({
+    title: 'Beautiful Faceless Cyberpunk Neon Loop Pack | 4K Vertical B-Roll Asset for Shorts',
+    free: false,
+    price: 9,
+  })
+  assert.ok(title.length <= 65)
+  assert.equal(title.includes('4K Vertical B-Roll Asset for Shorts'), false)
+  assert.match(title, /Beautiful Faceless Cyberpunk Neon Loop Pack/)
+})
+
 test('escapes HTML specials', () => {
   assert.equal(esc(`<b>&"'`), '&lt;b&gt;&amp;&quot;&#39;')
   const head = productHead({

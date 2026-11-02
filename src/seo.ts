@@ -57,18 +57,37 @@ export type SeoListingInput = {
   subcategory?: string
 }
 
+function shortenProductTitle(raw: string, max: number) {
+  if (raw.length <= max) return raw
+  const seps = [' | ', ' – ', ' - ', ':']
+  let best = ''
+  for (const sep of seps) {
+    let idx = raw.lastIndexOf(sep)
+    while (idx > 0) {
+      const candidate = raw.slice(0, idx).trim()
+      if (candidate.length > 0 && candidate.length <= max && candidate.length >= best.length) {
+        best = candidate
+      }
+      idx = raw.lastIndexOf(sep, idx - 1)
+    }
+  }
+  if (best) return best
+  return trimAtWord(raw, max)
+}
+
 /** Identical rules to seo/head.mjs productTitleText. */
 export function listingTitle(item: SeoListingInput) {
   const raw = cleanTitle(item.title) || 'Product'
-  const free = Number(item.price) === 0
-  const suffix = free ? ' — Free download' : ''
+  const isFree = Number(item.price) === 0
+  const alreadyFree = /\bfree\b/i.test(raw)
+  const suffix = isFree && !alreadyFree ? ' — Free download' : ''
   const brand = ' | Royal Grand Market'
   let full = `${raw}${suffix}${brand}`
   if (full.length <= 65) return full
   full = `${raw}${suffix}`
   if (full.length <= 65) return full
   const budget = Math.max(20, 65 - suffix.length)
-  return `${trimAtWord(raw, budget)}${suffix}`
+  return `${shortenProductTitle(raw, Math.min(60, budget))}${suffix}`
 }
 
 /** Identical rules to seo/head.mjs productDescriptionText. */
@@ -141,9 +160,9 @@ function setJsonLd(data: Record<string, unknown> | null) {
   node.textContent = JSON.stringify(data).replace(/</g, '\\u003c')
 }
 
-const homeTitle = 'RGM — Royal Grand Market'
+const homeTitle = 'Royal Grand Market (RGM) — Free Templates, Planners & Faceless B-Roll Videos'
 const homeDescription =
-  'Free and paid digital templates, faceless videos, and downloads from RGM Official and approved sellers. Instant download on Royal Grand Market.'
+  'Download free digital templates, printable planners, social media kits and faceless 4K vertical B-roll video loops. New files added weekly on Royal Grand Market.'
 
 function applyHomeHead() {
   document.title = homeTitle

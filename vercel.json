@@ -19,10 +19,6 @@
       "destination": "/api/render-shop?slug=:slug"
     },
     {
-      "source": "/",
-      "destination": "/api/render-home"
-    },
-    {
       "source": "/sitemap-index.xml",
       "destination": "/api/sitemap-index"
     },
