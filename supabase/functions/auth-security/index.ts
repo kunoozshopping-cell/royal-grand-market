@@ -8,9 +8,16 @@ const LOCK_MESSAGE = 'Too many failed attempts. Your account security is locked.
 const IDLE_MESSAGE = 'This session has been inactive for 2 months. Sign in again.'
 const LOCK_MS = 12 * 60 * 60 * 1000
 const IDLE_MS = 60 * 24 * 60 * 60 * 1000
-const OWNER_EMAIL = 'shakeelabibi3038@gmail.com'
-
 type SecurityRow = { failed_login_attempts: number; lockout_until: string | null; last_active_at?: string | null }
+
+async function isDeskAdmin(url: string, service: string, userId: string) {
+  if (!userId) return false
+  const member = await fetch(`${url}/rest/v1/admins?user_id=eq.${encodeURIComponent(userId)}&select=user_id`, {
+    headers: { Authorization: `Bearer ${service}`, apikey: service },
+  })
+  const rows = (await member.json().catch(() => [])) as { user_id?: string }[]
+  return member.ok && Array.isArray(rows) && rows.length > 0
+}
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...cors, 'content-type': 'application/json' } })
@@ -64,12 +71,16 @@ function isAccessHook(body: Record<string, unknown>) {
 async function accessHook(url: string, service: string, body: Record<string, unknown>) {
   const claims = body.claims as Record<string, unknown>
   const email = emailOf(claims.email)
+  const userId = typeof claims.sub === 'string' ? claims.sub : typeof body.user_id === 'string' ? body.user_id : ''
+  const deskAdmin = await isDeskAdmin(url, service, userId)
   const methods = authMethods(claims)
   const verified = claims.email_verified !== false
-  if (!verified && email !== OWNER_EMAIL) {
+  // OTP / magic-link sessions must be allowed through — that is how the email gets confirmed.
+  const otpFlow = methods.some((method) => /otp|magiclink|email/i.test(method))
+  if (!verified && !deskAdmin && !otpFlow) {
     return json({ error: { http_code: 403, message: 'Confirm the 6-digit email code before this account can open.' } }, 403)
   }
-  if (email && email !== OWNER_EMAIL && (methods.includes('password') || methods.includes('recovery'))) {
+  if (email && !deskAdmin && (methods.includes('password') || methods.includes('recovery'))) {
     const row = await readSecurity(url, service, email)
     if (lockedUntil(row)) return json({ error: { http_code: 403, message: LOCK_MESSAGE } }, 403)
   }
@@ -100,10 +111,17 @@ async function signup(url: string, anon: string, service: string, email: string,
     headers: serviceHeaders(service),
     body: JSON.stringify({ email, password, email_confirm: false, user_metadata: { name } }),
   })
-  if (!created.ok) return json({ ok: false, message: 'The account was not created. Try again.' }, 400)
+  if (!created.ok) {
+    const payload = (await created.json().catch(() => ({}))) as { msg?: string; message?: string; error_description?: string }
+    const detail = `${payload.msg || ''} ${payload.message || ''} ${payload.error_description || ''}`.trim()
+    if (/already|registered|exists|duplicate/i.test(detail)) {
+      return json({ ok: false, message: 'This email already has an account. Sign in.' }, 400)
+    }
+    return json({ ok: false, message: detail || 'The account was not created. Try again.' }, 400)
+  }
   const sent = await sendCode(url, anon, email)
-  if (!sent.ok) return json({ ok: false, message: 'The email code was not sent.' }, 502)
-  return json({ ok: true, otp: true, message: 'Enter the 6-digit code sent to your email.' })
+  if (!sent.ok) return json({ ok: false, message: sent.message || 'The email code was not sent.' }, 502)
+  return json({ ok: true, otp: true, message: 'Enter the 6-digit code from your email (check Spam / Junk).' })
 }
 
 async function passwordLogin(url: string, anon: string, service: string, email: string, body: Record<string, unknown>) {
@@ -114,8 +132,9 @@ async function passwordLogin(url: string, anon: string, service: string, email: 
   if (account === undefined) return json({ ok: false, message: 'Email security is not connected yet. Run the auth SQL in Supabase.' }, 503)
   if (!account) return json({ ok: false, missing: true, message: 'That email or password does not match this account.' })
   if (!account.email_confirmed_at) {
-    await sendCode(url, anon, email)
-    return json({ ok: true, otp: true, message: 'Enter the 6-digit code sent to your email.' })
+    const pending = await sendCode(url, anon, email)
+    if (!pending.ok) return json({ ok: false, message: pending.message || 'The email code was not sent.' }, 502)
+    return json({ ok: true, otp: true, message: 'Enter the 6-digit code from your email (check Spam / Junk).' })
   }
 
   const token = await fetch(`${url}/auth/v1/token?grant_type=password`, {
@@ -127,8 +146,9 @@ async function passwordLogin(url: string, anon: string, service: string, email: 
   if (!token.ok || !payload.access_token) {
     const reason = `${payload.error_description ?? ''} ${payload.msg ?? ''}`
     if (/not confirmed/i.test(reason)) {
-      await sendCode(url, anon, email)
-      return json({ ok: true, otp: true, message: 'Enter the 6-digit code sent to your email.' })
+      const pending = await sendCode(url, anon, email)
+      if (!pending.ok) return json({ ok: false, message: pending.message || 'The email code was not sent.' }, 502)
+      return json({ ok: true, otp: true, message: 'Enter the 6-digit code from your email (check Spam / Junk).' })
     }
     return registerFailure(url, service, email, row)
   }
@@ -137,8 +157,8 @@ async function passwordLogin(url: string, anon: string, service: string, email: 
     headers: { 'content-type': 'application/json', apikey: anon, Authorization: `Bearer ${payload.access_token}` },
   })
   const sent = await sendCode(url, anon, email)
-  if (!sent.ok) return json({ ok: false, message: 'The password matched, but the email code was not sent.' }, 502)
-  return json({ ok: true, otp: true, checked: true, message: 'Enter the 6-digit code sent to your email.' })
+  if (!sent.ok) return json({ ok: false, message: sent.message || 'The password matched, but the email code was not sent.' }, 502)
+  return json({ ok: true, otp: true, checked: true, message: 'Enter the 6-digit code from your email (check Spam / Junk).' })
 }
 
 async function sendOtp(url: string, anon: string, service: string, email: string) {
@@ -146,8 +166,8 @@ async function sendOtp(url: string, anon: string, service: string, email: string
   if (account === undefined) return json({ ok: false, message: 'Email security is not connected yet. Run the auth SQL in Supabase.' }, 503)
   if (!account) return json({ ok: false, message: 'Create an account before using the email code.' }, 400)
   const sent = await sendCode(url, anon, email)
-  if (!sent.ok) return json({ ok: false, message: 'The email code was not sent.' }, 502)
-  return json({ ok: true, otp: true, message: 'Enter the 6-digit code sent to your email.' })
+  if (!sent.ok) return json({ ok: false, message: sent.message || 'The email code was not sent.' }, 502)
+  return json({ ok: true, otp: true, message: 'Enter the 6-digit code from your email (check Spam / Junk).' })
 }
 
 async function recover(url: string, anon: string, service: string, email: string) {
@@ -157,8 +177,8 @@ async function recover(url: string, anon: string, service: string, email: string
   if (account === undefined) return json({ ok: false, message: 'Email security is not connected yet. Run the auth SQL in Supabase.' }, 503)
   if (!account) return json({ ok: false, message: 'Use the email on this account.' }, 400)
   const sent = await sendCode(url, anon, email)
-  if (!sent.ok) return json({ ok: false, message: 'The email code was not sent.' }, 502)
-  return json({ ok: true, otp: true, message: 'Enter the 6-digit code sent to your email.' })
+  if (!sent.ok) return json({ ok: false, message: sent.message || 'The email code was not sent.' }, 502)
+  return json({ ok: true, otp: true, message: 'Enter the 6-digit code from your email (check Spam / Junk).' })
 }
 
 async function verifyOtp(url: string, anon: string, service: string, email: string, body: Record<string, unknown>) {
@@ -224,8 +244,12 @@ async function sellerOtp(url: string, anon: string, service: string, request: Re
   if (account === undefined) return json({ ok: false, message: 'Email security is not connected yet. Run the auth SQL in Supabase.' }, 503)
   if (!account) return json({ ok: false, message: 'Create an account before opening the seller dashboard.' }, 400)
   const sent = await sendCode(url, anon, user.email)
-  if (!sent.ok) return json({ ok: false, message: 'The email code was not sent.' }, 502)
-  return json({ ok: true, otp: true, message: 'Enter the 6-digit code sent to your email. The seller dashboard asks for a new code every time.' })
+  if (!sent.ok) return json({ ok: false, message: sent.message || 'The email code was not sent.' }, 502)
+  return json({
+    ok: true,
+    otp: true,
+    message: 'Enter the 6-digit code from your email (check Spam / Junk). The seller dashboard asks for a new code every time.',
+  })
 }
 
 async function userFromToken(url: string, anon: string, service: string, request: Request) {
@@ -298,8 +322,8 @@ async function accountState(url: string, service: string, email: string) {
 
 const SITE_ORIGIN = (Deno.env.get('RGM_SITE_URL') || 'https://royalgrandmarket.com').replace(/\/$/, '')
 
-function sendCode(url: string, anon: string, email: string) {
-  return fetch(`${url}/auth/v1/otp`, {
+async function sendCode(url: string, anon: string, email: string) {
+  const response = await fetch(`${url}/auth/v1/otp`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', apikey: anon, Authorization: `Bearer ${anon}` },
     body: JSON.stringify({
@@ -309,6 +333,18 @@ function sendCode(url: string, anon: string, email: string) {
       redirect_to: SITE_ORIGIN,
     }),
   })
+  if (response.ok) return { ok: true as const, message: '' }
+  const payload = (await response.json().catch(() => ({}))) as {
+    error?: string
+    error_description?: string
+    msg?: string
+    message?: string
+  }
+  const detail = `${payload.error_description || ''} ${payload.msg || ''} ${payload.message || ''} ${payload.error || ''}`.trim()
+  if (/rate limit|over_email_send_rate_limit/i.test(detail)) {
+    return { ok: false as const, message: 'Too many email codes were requested. Wait about a minute, then try again.' }
+  }
+  return { ok: false as const, message: detail || 'The email code was not sent.' }
 }
 
 function serviceHeaders(service: string) {

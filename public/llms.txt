@@ -1,0 +1,37 @@
+# Royal Grand Market (RGM)
+
+> Digital marketplace for printable planners, social templates, graphics/SVGs, and faceless B-roll downloads.
+
+Website: https://royalgrandmarket.com/
+Contact: https://royalgrandmarket.com/contact
+License guide: https://royalgrandmarket.com/license
+Sell on RGM: https://royalgrandmarket.com/sell
+
+## Brand
+- Name: Royal Grand Market - Digital Downloads
+- Short: RGM
+- Instant digital downloads from RGM Official and approved sellers
+- Free files unlock without an account; paid files unlock after checkout
+
+## Categories
+- Planners & trackers: https://royalgrandmarket.com/c/planners-trackers
+- Social media & templates: https://royalgrandmarket.com/c/social-media-templates
+- Faceless video & B-roll: https://royalgrandmarket.com/c/faceless-video-b-roll
+- Custom web & design: https://royalgrandmarket.com/c/custom-web-design
+- Graphics & SVGs: https://royalgrandmarket.com/c/graphics-svgs
+- Business & branding: https://royalgrandmarket.com/c/business-branding
+- Educational & MRR/PLR: https://royalgrandmarket.com/c/educational-mrr-plr
+
+## License (summary)
+- Every listing states its own license — that text is what the buyer receives
+- Personal, commercial, social-media, and PLR/MRR rights only apply when the listing says so
+- Full guide: https://royalgrandmarket.com/license
+
+## Key URLs
+- Home: https://royalgrandmarket.com/
+- About: https://royalgrandmarket.com/about
+- Privacy: https://royalgrandmarket.com/privacy
+- Terms: https://royalgrandmarket.com/terms
+- Refund: https://royalgrandmarket.com/refund
+- Sitemap index: https://royalgrandmarket.com/sitemap-index.xml
+- Robots: https://royalgrandmarket.com/robots.txt

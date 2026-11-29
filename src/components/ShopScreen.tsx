@@ -19,6 +19,7 @@ import {
 import { canRefund, needsSeller, type Purchase } from '../paypal'
 import { claimAndDownload } from '../userLibrary'
 import { saveToDevice, savedOnPhone } from '../fileDownload'
+import { listingTwinKey } from '../listingTwin'
 import { asShopListing, loadSaleFile, sellerListingsKey, type SellerFileListing } from '../sellerFiles'
 import { emptyListingLikes, emptyListingReviews, listingLikesKey, listingReviewsKey, saveListingReview, setListingLike } from '../buyerMarket'
 import { OfficialMark } from './FilmClip'
@@ -26,8 +27,13 @@ import { CanvasEditor } from './buyer/CanvasEditor'
 import { builderSlug } from '../libraryCatalog'
 import { pageOf, PageBar, usePage } from '../listPage'
 import { countStat, useImpressions } from '../templateStats'
-import { BlueTick, Icon, Overlay, Photo, Sheet, Stars } from './ui'
+import { resizedMediaUrl } from '../mediaUrl'
+import { t, useBuyerLocale } from '../buyerLocale'
+import { BlueTick, Icon, Overlay, PageH1, Photo, Sheet, Stars } from './ui'
 import { categoryBySlug, cleanTitle, marketToSlug, normalizeMarket as seoNormalizeMarket, usePageSeo } from '../seo'
+import { isCommercialLicense } from '../trustContent'
+import { EmailCapture } from './EmailCapture'
+import { BuyMarketIntro } from './buy/BuyMarketIntro'
 
 function isHouseListing(item: Listing) {
   return item.seller.toLowerCase() === officialName.toLowerCase()
@@ -73,10 +79,10 @@ function OfficialHouse({
           <Icon name="back" size={16} />
           Buy
         </button>
-        <h1 className="page-title">Shop</h1>
+        <p className="page-title">Shop</p>
       </header>
       <div className="house-cover">
-        <Photo src={banners.shop} alt="" />
+        <Photo src={banners.shop} alt="RGM Official shop cover" />
       </div>
       <div className="house-id">
         <OfficialMark />
@@ -118,24 +124,31 @@ function OfficialHouse({
           </label>
           {shown.length === 0 && <div className="notice">No files in this shop yet.</div>}
           <div className="grid house-grid">
-            {pageItems.map((item) => {
+            {pageItems.map((item, index) => {
               const on = saved.includes(item.id)
               return (
                 <article key={item.id} className="pcard" data-listing-id={item.id}>
-                  <button type="button" className="pcard-hit" onClick={() => onOpen(item.id)}>
-                    <div className="pcard-img" style={{ background: item.tone }}>
-                      <Photo src={item.image} alt={item.title} />
+                  <a
+                    className="pcard-hit"
+                    href={`/item/${encodeURIComponent(item.id)}`}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      onOpen(item.id)
+                    }}
+                  >
+                    <div className="pcard-img" style={{ background: item.tone || undefined }}>
+                      <Photo src={item.image} alt={item.title} priority={index < 4} width={400} height={300} />
                     </div>
                     <div className="pcard-body">
                       <h3>{item.title}</h3>
                       <div className="pcard-foot">
-                        <div className={`cost ${item.price === 0 ? 'is-free' : ''}`}>{item.price === 0 ? 'Free' : money(chargeFor(item))}</div>
+                        <div className={`cost ${item.price === 0 ? 'is-free' : ''}`}>{item.price === 0 ? t('common.free') : money(chargeFor(item))}</div>
                         <div className="mini-file">
                           <span>Digital download</span>
                         </div>
                       </div>
                     </div>
-                  </button>
+                  </a>
                   <button
                     type="button"
                     className={`heart ${on ? 'on' : ''}`}
@@ -195,6 +208,7 @@ export function ShopScreen({
   signedIn?: boolean
   onNeedAccount?: () => void
 }) {
+  useBuyerLocale()
   const [query, setQuery] = useState(sellerQuery)
   useEffect(() => {
     if (sellerQuery) setQuery(sellerQuery)
@@ -242,22 +256,35 @@ export function ShopScreen({
   const publicSellerListings = sellerListings.filter((item) => approvedSellers.has(item.seller.toLowerCase()))
   const coupons = useLive(couponKey, starterCoupons).filter((offer) => offer.live)
   const feedRank = liveFeed(useLive(feedKey, defaultFeed))
-  const shelf = useMemo(() => {
+  const { shelf, twinOf } = useMemo(() => {
     const seen = new Set<string>()
+    // twin key (seller|title|file) -> id of the copy that stays on the shelf
+    const keeperOf = new Map<string, string>()
+    // id of a hidden duplicate -> id of the visible copy, so old links still open the product
+    const twins = new Map<string, string>()
     const merged = [...officialListings(assets), ...listings, ...publicSellerListings].filter((item) => {
       if (!item?.id) return false
-      const twin = `${item.seller.toLowerCase()}|${item.title.toLowerCase()}|${(item.fileUrl || item.id).toLowerCase()}`
-      if (seen.has(item.id) || seen.has(twin)) return false
+      const twin = listingTwinKey(item)
+      if (seen.has(item.id)) return false
+      const keeper = keeperOf.get(twin)
+      if (keeper) {
+        twins.set(item.id, keeper)
+        return false
+      }
       seen.add(item.id)
-      seen.add(twin)
+      keeperOf.set(twin, item.id)
       return true
     })
-    return rankFeed(applyShelf(merged, catalog, [...holds, ...closedSellers]).filter((item) => !copyrights.has(item.id)), feedRank)
+    return {
+      shelf: rankFeed(applyShelf(merged, catalog, [...holds, ...closedSellers]).filter((item) => !copyrights.has(item.id)), feedRank),
+      twinOf: twins,
+    }
   }, [assets, catalog, closedSellers, copyrights, feedRank, holds, publicSellerListings])
   const ownedFile = [...listings, ...sellerListings].find((item) => item.id === templateId && owned.includes(item.id))
   const ownedPrice = ownedFile ? catalog[ownedFile.id]?.price : null
+  const shelfId = templateId && !shelf.some((item) => item.id === templateId) ? twinOf.get(templateId) ?? templateId : templateId
   const listing =
-    shelf.find((item) => item.id === templateId) ??
+    shelf.find((item) => item.id === shelfId) ??
     (ownedFile ? { ...ownedFile, price: typeof ownedPrice === 'number' ? ownedPrice : ownedFile.price } : null)
   // One URL-driven head sync for buy/detail/category/shop. Never write home head from a child cleanup.
   usePageSeo({
@@ -311,8 +338,8 @@ export function ShopScreen({
     const counts: Record<string, number> = { All: 0 }
     for (const item of shelf) {
       const market = normalizeMarket(item.market)
-      const hideFromAll = isHouseListing(item) && !query.trim()
-      if (!hideFromAll) counts.All += 1
+      // "All" shows every file on the shop (RGM Official files sit in the shelves above the grid).
+      counts.All += 1
       counts[market] = (counts[market] || 0) + 1
     }
     return counts
@@ -387,10 +414,12 @@ export function ShopScreen({
         />
       )}
       <div hidden={!!listing || houseShop}>
-        <header className="topbar buy-top">
+        <header className={`topbar buy-top${shelfTop ? ' buy-top--splash' : ''}`}>
           <div>
-            <h1 className="page-title">Buy</h1>
-            <p className="page-note">Digital downloads from sellers worldwide</p>
+            <PageH1 active={!hidden && !listing && !houseShop} className="page-title">
+              {category === 'All' ? 'Buy' : marketLabel(category)}
+            </PageH1>
+            {!shelfTop && <p className="page-note">Digital files from sellers worldwide</p>}
           </div>
           {signedIn && (
             <span className="buyer-face" aria-label={`Signed in as ${buyerName || 'Buyer'}`} title={buyerName || 'Buyer'}>
@@ -448,20 +477,39 @@ export function ShopScreen({
           {buyerView === 'shop' && (
             <>
               <div className="chips" role="tablist" aria-label="Product categories">
-                {marketCategories.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    className={`chip ${category === item ? 'on' : ''}`}
-                    onClick={() => {
-                      setCategory(item)
-                      setSubFilter('All')
-                    }}
-                  >
-                    {item === 'All' ? 'All' : marketLabel(item)}
-                    <em className="chip-count">{categoryCounts[item] ?? 0}</em>
-                  </button>
-                ))}
+                {marketCategories.map((item) =>
+                  item === 'All' ? (
+                    <button
+                      key={item}
+                      type="button"
+                      className={`chip ${category === item ? 'on' : ''}`}
+                      onClick={() => {
+                        setCategory(item)
+                        setSubFilter('All')
+                      }}
+                    >
+                      All
+                      <em className="chip-count">{categoryCounts[item] ?? 0}</em>
+                    </button>
+                  ) : (
+                    <a
+                      key={item}
+                      href={`/c/${marketToSlug(item)}`}
+                      className={`chip ${category === item ? 'on' : ''}`}
+                      role="tab"
+                      aria-selected={category === item}
+                      onClick={(event) => {
+                        event.preventDefault()
+                        setCategory(item)
+                        setSubFilter('All')
+                        window.history.replaceState(null, '', `/c/${marketToSlug(item)}`)
+                      }}
+                    >
+                      {marketLabel(item)}
+                      <em className="chip-count">{categoryCounts[item] ?? 0}</em>
+                    </a>
+                  ),
+                )}
               </div>
               {subOptions.length > 1 && (
                 <div className="chips sub-chips" role="tablist" aria-label="Sub categories">
@@ -481,22 +529,37 @@ export function ShopScreen({
           )}
         </div>
 
-        <div className="inset">
-          <div className="hero slim" role="note">
-            <Photo src={banners.shop} />
-            <button type="button" className="hero-more" aria-label="Coupon code" onClick={() => setRedeemOpen(true)}>
-              <i />
-              <i />
-              <i />
-              <span>Coupon code</span>
-            </button>
-            <div className="hero-copy">
-              <span className="kicker">RGM Official</span>
-              <h2>Free files, and paid ones.</h2>
-              <p>Digital templates from the house.</p>
+        {shelfTop ? (
+          <BuyMarketIntro
+            listingCount={shelf.length}
+            officialCount={houseItems.length}
+            freeCount={freeOfficial.length}
+          />
+        ) : (
+          <div className="inset">
+            <div className="hero slim" role="note">
+              <Photo src={banners.shop} />
+              <button type="button" className="hero-more" aria-label="Coupon code" onClick={() => setRedeemOpen(true)}>
+                <i />
+                <i />
+                <i />
+                <span>Coupon code</span>
+              </button>
+              <div className="hero-copy">
+                <span className="kicker">RGM Official</span>
+                <h2>Free files, and paid ones.</h2>
+                <p>Digital templates from the house.</p>
+              </div>
             </div>
           </div>
-        </div>
+        )}
+        {shelfTop && (
+          <div className="buy-coupon-row">
+            <button type="button" className="buy-coupon-btn" onClick={() => setRedeemOpen(true)}>
+              Have a coupon code?
+            </button>
+          </div>
+        )}
         <button type="button" className="official-shop" onClick={() => setHouseShop(true)}>
           <OfficialMark />
           <div>
@@ -525,7 +588,7 @@ export function ShopScreen({
               page={freePage}
               onPage={setFreePage}
               onOpen={onOpen}
-              priceOf={() => 'Free'}
+              priceOf={() => t('common.free')}
             />
             <OfficialShelf
               title="RGM Official · Paid"
@@ -539,7 +602,9 @@ export function ShopScreen({
           </>
         )}
 
-        {shelfTop && <h2 className="block-title">From sellers</h2>}
+        {/* RGM Official files already sit in the shelves above; an empty seller grid must not read as "no files". */}
+        {shelfTop && gridItems.length > 0 && <h2 className="block-title">From sellers</h2>}
+        {!(shelfTop && gridItems.length === 0) && (
         <div className="count-row">
           <span>
             {buyerView === 'reviews'
@@ -547,6 +612,7 @@ export function ShopScreen({
               : `${gridItems.length} ${gridItems.length === 1 ? 'file' : 'files'}${buyerView === 'shop' && category !== 'All' ? ` · ${category}` : ''}`}
           </span>
         </div>
+        )}
 
         {buyerView === 'reviews' ? (
           <div className="review-list buyer-reviews">
@@ -562,7 +628,7 @@ export function ShopScreen({
           </div>
         ) : (
         <>
-        {gridItems.length === 0 && (
+        {gridItems.length === 0 && !shelfTop && (
           <div className="notice">
             {buyerView === 'downloads'
               ? 'No downloads yet. Open a free file and download it.'
@@ -573,15 +639,22 @@ export function ShopScreen({
         )}
 
         <div className="grid">
-          {gridPageItems.map((item) => {
+          {gridPageItems.map((item, index) => {
             const on = saved.includes(item.id)
             const score = scoreReviews(reviewsFor(item))
             const likeCount = likesFor(item.id)
             return (
               <article key={item.id} className="pcard" data-listing-id={item.id}>
-                <button type="button" className="pcard-hit" onClick={() => onOpen(item.id)}>
-                  <div className="pcard-img" style={{ background: item.tone }}>
-                    <Photo src={item.image} alt={item.title} />
+                <a
+                  className="pcard-hit"
+                  href={`/item/${encodeURIComponent(item.id)}`}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    onOpen(item.id)
+                  }}
+                >
+                  <div className="pcard-img" style={{ background: item.tone || undefined }}>
+                    <Photo src={item.image} alt={item.title} priority={index < 4} width={400} height={300} />
                     <span className="file-flag">{flagFor(item.market)}</span>
                     {item.previewVideo && (
                       <span className="demo-flag">{isFacelessListing(item.market) ? 'Faceless demo' : 'Demo'}</span>
@@ -612,7 +685,7 @@ export function ShopScreen({
                     <div className="pcard-foot">
                       <div className={`cost ${item.price === 0 ? 'is-free' : ''}`}>
                         {chargeFor(item) < item.price && <span className="price-was">{money(item.price)}</span>}
-                        {item.price === 0 ? 'Free' : money(chargeFor(item))}
+                        {item.price === 0 ? t('common.free') : money(chargeFor(item))}
                       </div>
                       <div className="mini-file">
                         <span>{isFacelessListing(item.market) ? 'Faceless pack' : 'Digital file'}</span>
@@ -620,7 +693,7 @@ export function ShopScreen({
                       </div>
                     </div>
                   </div>
-                </button>
+                </a>
                 {item.previewVideo && (
                   <button
                     type="button"
@@ -654,6 +727,7 @@ export function ShopScreen({
       {listing && (
         <ProductDetail
           key={listing.id}
+          headingActive={!hidden}
           item={listing}
           related={shelf
             .filter(
@@ -662,6 +736,11 @@ export function ShopScreen({
                 seoNormalizeMarket(row.market) === seoNormalizeMarket(listing.market),
             )
             .slice(0, 8)}
+          relatedPaid={
+            listing.price === 0 && listing.relatedPaidId
+              ? shelf.find((row) => row.id === listing.relatedPaidId && row.price > 0) || null
+              : null
+          }
           onOpenRelated={onOpen}
           onOpenCategory={(market) => {
             if (marketCategories.includes(market as (typeof marketCategories)[number])) {
@@ -837,11 +916,18 @@ function OfficialShelf({
       {items.length > 0 && (
         <>
           <div className="grid">
-            {pageItems.map((item) => (
+            {pageItems.map((item, index) => (
               <article key={item.id} className="pcard" data-listing-id={item.id}>
-                <button type="button" className="pcard-hit" onClick={() => onOpen(item.id)}>
-                  <div className="pcard-img" style={{ background: item.tone }}>
-                    <Photo src={item.image} alt={item.title} />
+                <a
+                  className="pcard-hit"
+                  href={`/item/${encodeURIComponent(item.id)}`}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    onOpen(item.id)
+                  }}
+                >
+                  <div className="pcard-img" style={{ background: item.tone || undefined }}>
+                    <Photo src={item.image} alt={item.title} priority={index < 4} width={400} height={300} />
                     {item.previewVideo && <span className="demo-flag">Demo video</span>}
                     <span className="price-pill">{priceOf(item)}</span>
                   </div>
@@ -858,7 +944,7 @@ function OfficialShelf({
                       </div>
                     </div>
                   </div>
-                </button>
+                </a>
               </article>
             ))}
           </div>
@@ -870,8 +956,10 @@ function OfficialShelf({
 }
 
 function ProductDetail({
+  headingActive = true,
   item,
   related = [],
+  relatedPaid = null,
   onOpenRelated,
   onOpenCategory,
   saved,
@@ -894,8 +982,10 @@ function ProductDetail({
   verified,
   refundWindow,
 }: {
+  headingActive?: boolean
   item: Listing
   related?: Listing[]
+  relatedPaid?: Listing | null
   onOpenRelated?: (id: string) => void
   onOpenCategory?: (market: string) => void
   saved: boolean
@@ -1083,7 +1173,7 @@ function ProductDetail({
             </>
           ) : shot ? (
             <>
-              <Photo src={shot} alt={item.title} />
+              <Photo src={shot} alt={item.title} variant="detail" width={1200} height={900} priority />
               <span className="watermark">Preview</span>
             </>
           ) : (
@@ -1141,7 +1231,14 @@ function ProductDetail({
                 aria-label="Demo video"
                 onClick={() => setStage('demo')}
               >
-                <img src={item.image || shot} alt={item.title} />
+                <img
+                  src={resizedMediaUrl(item.image || shot, { width: 160, quality: 70 })}
+                  alt={item.title}
+                  width={72}
+                  height={72}
+                  loading="lazy"
+                  decoding="async"
+                />
                 <span className="preview-play" aria-hidden="true">
                   <Icon name="play" size={16} />
                 </span>
@@ -1159,7 +1256,14 @@ function ProductDetail({
                   setFrame(index)
                 }}
               >
-                <img src={src} alt={item.title} />
+                <img
+                  src={resizedMediaUrl(src, { width: 160, quality: 70 })}
+                  alt={item.title}
+                  width={72}
+                  height={72}
+                  loading="lazy"
+                  decoding="async"
+                />
               </button>
             ))}
           </div>
@@ -1193,14 +1297,27 @@ function ProductDetail({
             {item.subcategory ? ` · ${item.subcategory}` : ''}
             {item.delivery === 'custom' ? ' · Custom service' : ' · Digital download'}
           </p>
-          <h1>{cleanTitle(item.title) || item.title}</h1>
+          <PageH1 active={headingActive}>{cleanTitle(item.title) || item.title}</PageH1>
           <div className="seller-row">
             <span className="avatar-sm" style={{ background: toneFor(item.seller) }}>
               {initials(item.seller)}
             </span>
             <p>
               <strong>
-                {item.seller}
+                {isHouseListing(item) ? (
+                  item.seller
+                ) : (
+                  <a
+                    href={`/shop/${encodeURIComponent(item.seller)}`}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      window.history.pushState(null, '', `/shop/${encodeURIComponent(item.seller)}`)
+                      window.dispatchEvent(new PopStateEvent('popstate'))
+                    }}
+                  >
+                    {item.seller}
+                  </a>
+                )}
                 <BlueTick on={verified} />
               </strong>
               <span>
@@ -1222,8 +1339,17 @@ function ProductDetail({
           </div>
           <div className="price-lg">
             {due < item.price && <span className="price-was">{money(item.price)}</span>}
-            {item.price === 0 ? 'Free' : money(due)}
+            {item.price === 0 ? t('common.free') : money(due)}
           </div>
+          {item.license ? (
+            <p className="license-row">
+              {isCommercialLicense(item.license) ? (
+                <span className="license-badge">Commercial</span>
+              ) : null}
+              <span>{item.license}</span>
+              <a href="/license">License guide</a>
+            </p>
+          ) : null}
           {hasDemo && !owned && (
             <p className="lede tight">
               Watch the watermarked demo above. The full deliverable stays locked until you {item.price === 0 ? 'download the free file' : 'complete checkout'}.
@@ -1308,34 +1434,72 @@ function ProductDetail({
           )}
           <h2 className="subhead">What you get</h2>
           <ul className="gets">
-            <li>Preview before you take the file</li>
+            {item.formats?.length ? <li>Format: {item.formats.join(', ')}</li> : null}
+            {item.pageSize ? <li>Page size: {item.pageSize}</li> : null}
+            {typeof item.pages === 'number' && item.pages > 0 ? <li>Pages: {item.pages}</li> : null}
+            {(item.includes || []).map((row) => (
+              <li key={row}>{row}</li>
+            ))}
+            <li>{item.price === 0 ? t('common.free') : money(item.price)}</li>
+            <li>
+              {item.delivery === 'custom'
+                ? `Custom delivery${item.deliveryDays ? `: ${item.deliveryDays}` : ''}`
+                : 'Instant download'}
+            </li>
             <li>{item.price === 0 ? 'Download File with no account needed' : 'Download File after a successful payment'}</li>
-            <li>License for one brand</li>
+            {item.license ? <li>License: {item.license}</li> : null}
           </ul>
+          {item.longDescription ? <p className="lede">{item.longDescription}</p> : null}
+          {item.useCases && item.useCases.length > 0 ? (
+            <>
+              <h2 className="subhead">How to use</h2>
+              <ul className="gets">
+                {item.useCases.map((row) => (
+                  <li key={row}>{row}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
 
           <h2 className="subhead">Reviews</h2>
-          <div className="rating-box">
-            <div>
-              <strong>{score.average.toFixed(1)}</strong>
-              <Stars value={score.average} />
-              <span>{score.count} reviews</span>
+          {score.count > 0 ? (
+            <div className="rating-box">
+              <div>
+                <strong>{score.average.toFixed(1)}</strong>
+                <Stars value={score.average} />
+                <span>{score.count} reviews</span>
+              </div>
+              <div className="bars">
+                {[5, 4, 3, 2, 1].map((star) => {
+                  const count = reviews.filter((review) => review.rating === star).length
+                  const width = Math.round((count / score.count) * 100)
+                  return (
+                    <div key={star} className="bar-row">
+                      <span>{star}</span>
+                      <span className="bar">
+                        <i style={{ width: `${width}%` }} />
+                      </span>
+                      <span>{count}</span>
+                    </div>
+                  )
+                })}
+              </div>
             </div>
-            <div className="bars">
-              {[5, 4, 3, 2, 1].map((star) => {
-                const count = reviews.filter((review) => review.rating === star).length
-                const width = score.count === 0 ? 0 : Math.round((count / score.count) * 100)
-                return (
-                  <div key={star} className="bar-row">
-                    <span>{star}</span>
-                    <span className="bar">
-                      <i style={{ width: `${width}%` }} />
-                    </span>
-                    <span>{count}</span>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
+          ) : (
+            <p className="lede tight">No reviews yet. Be the first after you unlock this file.</p>
+          )}
+          {relatedPaid ? (
+            <aside className="pro-upsell">
+              <strong>Get the paid / Pro version</strong>
+              <p>
+                {relatedPaid.title} · {money(relatedPaid.price)}
+              </p>
+              <button type="button" className="btn-line btn-block" onClick={() => onOpenRelated?.(relatedPaid.id)}>
+                View Pro listing
+              </button>
+            </aside>
+          ) : null}
+          {(owned || item.price === 0) && <EmailCapture source="download" />}
 
           {owned && !sent && signedIn ? (
             <form
@@ -1424,13 +1588,13 @@ function ProductDetail({
                         onOpenRelated?.(row.id)
                       }}
                     >
-                      <div className="pcard-img" style={{ background: row.tone }}>
-                        <Photo src={row.image} alt={row.title} />
+                      <div className="pcard-img" style={{ background: row.tone || undefined }}>
+                        <Photo src={row.image} alt={row.title} width={400} height={300} />
                       </div>
                       <div className="pcard-body">
                         <h3>{row.title}</h3>
                         <div className="seller">{row.seller}</div>
-                        <div className={`cost ${row.price === 0 ? 'is-free' : ''}`}>{row.price === 0 ? 'Free' : money(row.price)}</div>
+                        <div className={`cost ${row.price === 0 ? 'is-free' : ''}`}>{row.price === 0 ? t('common.free') : money(row.price)}</div>
                       </div>
                     </a>
                   </article>
@@ -1615,11 +1779,11 @@ function PaymentView({
           <button type="button" className="icon-btn" onClick={onBack} aria-label="Back">
             <Icon name="back" size={18} />
           </button>
-          <h1 className="page-title">Checkout</h1>
+          <p className="page-title">Checkout</p>
         </header>
         <div className="detail-body">
           <p className="kicker dark">Digital file · Worldwide</p>
-          <h1>{item.title}</h1>
+          <h2 className="checkout-title">{item.title}</h2>
           <div className="mini-file">
             <span>Locked deliverable</span>
             <em>Download File unlocks after payment</em>
@@ -1628,6 +1792,7 @@ function PaymentView({
             {due < item.price && <span className="price-was">{money(item.price)}</span>}
             {money(due)}
           </div>
+          <p className="lede tight">{t('pay.note')}</p>
           <h2 className="subhead">Checkout</h2>
           <p className="lede">Complete payment to unlock this file in Your library. The deliverable stays hidden until checkout succeeds.</p>
           <p className="lede tight">The shop wallet is not connected yet, so payment cannot finish. The file stays locked.</p>
@@ -1639,7 +1804,7 @@ function PaymentView({
           <strong>{money(due)}</strong>
         </div>
         <button type="button" className="btn-primary" disabled>
-          {`Pay ${money(due)}`}
+          {`${t('pay.pay')} ${money(due)}`}
         </button>
       </div>
     </div>

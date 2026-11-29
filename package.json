@@ -7,9 +7,12 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test tests/seo.test.mjs && node --import tsx --test tests/seo-head-sync.test.mjs",
+    "test": "node --test tests/seo.test.mjs tests/seo-home.test.mjs tests/indexnow.test.mjs tests/seo-content.test.mjs tests/image-optimize.test.mjs tests/media-url.test.mjs tests/phase2-seo.test.mjs tests/phase2-rls-storage.test.mjs tests/phase3-admin.test.mjs tests/phase3-headers-h1.test.mjs tests/phase6-content.test.mjs tests/private-files.test.mjs && node --import tsx --test tests/seo-head-sync.test.mjs",
     "test:e2e": "node --test tests/seo-head.e2e.mjs",
-    "yt-server": "node scripts/youtubeDownload.mjs"
+    "yt-server": "node scripts/youtubeDownload.mjs",
+    "indexnow:all": "node scripts/indexnowAll.mjs",
+    "listings:report": "node scripts/listings-report.mjs",
+    "backup": "node scripts/backup-rgm.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.2",

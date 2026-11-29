@@ -51,13 +51,18 @@ async function isAdmin(request: Request, url: string, serviceKey: string) {
   if (!token || token === anon || token === serviceKey) return false
   const who = await fetch(`${url}/auth/v1/user`, { headers: { Authorization: header, apikey: anon } })
   if (!who.ok) return false
-  const user = (await who.json()) as { id?: string; email?: string }
-  if (!user.id || user.email?.trim().toLowerCase() !== 'shakeelabibi3038@gmail.com') return false
-  const member = await fetch(`${url}/rest/v1/admin_users?user_id=eq.${user.id}&select=user_id`, {
+  const user = (await who.json()) as { id?: string }
+  if (!user.id) return false
+  const member = await fetch(`${url}/rest/v1/admins?user_id=eq.${user.id}&select=user_id`, {
     headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
   })
   const rows = (await member.json().catch(() => [])) as { user_id?: string }[]
-  return member.ok && Array.isArray(rows) && rows.length > 0
+  if (member.ok && Array.isArray(rows) && rows.length > 0) return true
+  const legacy = await fetch(`${url}/rest/v1/admin_users?user_id=eq.${user.id}&select=user_id`, {
+    headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
+  })
+  const legacyRows = (await legacy.json().catch(() => [])) as { user_id?: string }[]
+  return legacy.ok && Array.isArray(legacyRows) && legacyRows.length > 0
 }
 
 function shopSlug(name: string) {

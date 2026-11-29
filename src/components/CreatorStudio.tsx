@@ -14,6 +14,7 @@ import {
 import { saveFilmFile } from '../filmStore'
 import { fileCopyright, hashFileBytes } from '../governance'
 import { publishSharedVideo, uploadPublicFile } from '../mediaSync'
+import { uploadOptimizedThumbnail } from '../imageOptimize'
 import { warnCopyrightSeller } from '../sellerMail'
 import { countriesFor, duplicateUploadIds, useWatchLog, viewsFor } from '../watchLog'
 import { RgmBadge } from './FilmClip'
@@ -873,7 +874,7 @@ export function StudioUpload({
               let thumbUrl = thumb
               if (thumb.startsWith('data:')) {
                 const blob = await fetch(thumb).then((response) => response.blob())
-                const uploaded = await uploadPublicFile(`covers/${id}.jpg`, blob, blob.type || 'image/jpeg')
+                const uploaded = await uploadOptimizedThumbnail(`covers/${id}/poster`, blob)
                 if (uploaded) thumbUrl = uploaded
               }
               const fingerprint = await hashFileBytes(chosen)

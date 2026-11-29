@@ -51,7 +51,7 @@ export async function readDownloadLog(): Promise<{ rows: DownloadLogRow[]; note:
     note: missing
       ? 'Run supabase/migrations/20261023_real_listing_activity.sql once in the Supabase SQL editor, then sign in on this desk.'
       : denied
-        ? 'Sign in on this desk with the owner email to see every buyer who downloaded a file.'
+        ? 'Complete password + 2FA on this console to see every buyer who downloaded a file.'
         : error?.message || fallback.error?.message || 'Download emails could not load.',
   }
 }

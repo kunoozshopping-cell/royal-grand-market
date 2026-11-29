@@ -125,7 +125,7 @@ Deno.serve(async (request) => {
   const mime = mimeFor(video, fileName)
   const filename = attachmentName(fileName, title, video)
 
-  if (!fileUrl.startsWith('https://') && !fileUrl.startsWith('blob:')) {
+  if (!fileUrl.startsWith('https://') && !fileUrl.startsWith('blob:') && !fileUrl.startsWith('rgm-private://')) {
     return json({ ok: false, message: 'This listing has no downloadable file yet.' }, 404)
   }
 
@@ -248,7 +248,7 @@ async function streamTicket(url: string, key: string, ticket: string) {
 
   const filename = row.file_name || 'RGM_Video.mp4'
   const mime = row.mime_type || mimeFor(/\.mp4$/i.test(filename), filename)
-  const source = await fetchFile(row.file_url)
+  const source = await fetchFile(row.file_url, { url, service: key })
   if (!source.ok || !source.body) return json({ ok: false, message: 'The file could not be opened for download.' }, 502)
 
   await fetch(`${url}/rest/v1/user_downloads?id=eq.${row.id}`, {
@@ -268,7 +268,20 @@ async function streamTicket(url: string, key: string, ticket: string) {
   })
 }
 
-async function fetchFile(raw: string) {
+async function fetchPrivateObject(url: string, service: string, objectPath: string) {
+  const clean = objectPath.replace(/^\/+/, '')
+  if (!clean) return new Response(null, { status: 404 })
+  const encoded = clean.split('/').map((part) => encodeURIComponent(part)).join('/')
+  // Service role can read private objects directly (no public URL).
+  return fetch(`${url.replace(/\/$/, '')}/storage/v1/object/rgm-private/${encoded}`, {
+    headers: { apikey: service, Authorization: `Bearer ${service}` },
+  })
+}
+
+async function fetchFile(raw: string, cfg?: { url: string; service: string }) {
+  if (raw.startsWith('rgm-private://') && cfg?.url && cfg.service) {
+    return fetchPrivateObject(cfg.url, cfg.service, raw.slice('rgm-private://'.length))
+  }
   const href = sourceUrl(raw)
   const first = await fetch(href, { redirect: 'follow' })
   const type = (first.headers.get('content-type') || '').toLowerCase()

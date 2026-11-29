@@ -1,11 +1,11 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { recordJoin, takeReferrer } from '../affiliate'
 import { legalPages, loadAccount, saveAccount, sessionStale, type LegalPage, type RgmAccount } from '../legal'
 import { LegalCopy } from './LegalDocument'
-import { applySignupPassword, emailAccountNote, emailLooksUsable, lockoutMessage, passwordAccepted, requestEmailOtp, requestPasswordReset, requestSellerPassword, verifyEmailOtp, changeAccountPassword } from '../security'
+import { emailAccountNote, emailLooksUsable, lockoutMessage, passwordAccepted, requestSellerPassword, changeAccountPassword } from '../security'
 import { Overlay, Sheet } from './ui'
 
-type Step = 'email' | 'password' | 'form' | 'code' | 'reset'
+type Step = 'email' | 'password' | 'form' | 'reset'
 
 function displayName(emailValue: string, given: string) {
   const trimmed = given.trim()
@@ -23,14 +23,11 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
   const [agree, setAgree] = useState(false)
   const [currentPassword, setCurrentPassword] = useState('')
   const [nextPassword, setNextPassword] = useState('')
-  const [code, setCode] = useState('')
   const [note, setNote] = useState(() => (sessionStale() ? 'This session has been inactive for 2 months. Sign in again.' : ''))
   const [locked, setLocked] = useState(false)
-  const [passwordChecked, setPasswordChecked] = useState(false)
   const [again, setAgain] = useState('')
   const [busy, setBusy] = useState(false)
   const [step, setStep] = useState<Step>('form')
-  const verified = useRef(false)
   const [legal, setLegal] = useState<LegalPage | null>(null)
   const [forgot, setForgot] = useState(false)
 
@@ -61,14 +58,19 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
       setNote('Use at least 8 characters, with a letter and a number.')
       return
     }
+    const label = displayName(emailValue, name)
+    if (label.trim().length < 2) {
+      setNote('Add your name.')
+      return
+    }
     setEmail(emailValue)
+    setName(label)
     setBusy(true)
     try {
-      const label = displayName(emailValue, name)
       const result = await requestSellerPassword(emailValue, password, label, true)
       if (!result.ok) {
         show(result)
-        if (result.message.includes('already has an account') || result.message.includes('Confirm the email')) {
+        if (result.message.includes('already has an account') || result.message.includes('Sign in')) {
           setSigningIn(true)
           setPassword('')
           setAgree(false)
@@ -109,61 +111,6 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
     }
   }
 
-  async function sendOtp() {
-    setBusy(true)
-    const result = await requestEmailOtp(email)
-    setBusy(false)
-    setPasswordChecked(false)
-    show(result)
-    if (result.otp) setStep('code')
-  }
-
-  async function recover() {
-    setBusy(true)
-    const result = await requestPasswordReset(email)
-    setBusy(false)
-    show(result)
-    if (result.otp) setStep('code')
-  }
-
-  async function confirmCode() {
-    setBusy(true)
-    try {
-      let chosen = name
-      if (!verified.current) {
-        if (!/^\d{6}$/.test(code.trim())) {
-          setNote('Enter the code from your email.')
-          return
-        }
-        const result = await verifyEmailOtp(email, code)
-        if (!result.ok) {
-          show(result)
-          return
-        }
-        verified.current = true
-        chosen = result.name || name
-        if (result.name) setName(result.name)
-      }
-      if (forgot) {
-        setStep('reset')
-        setNote('Email code confirmed. Choose a new password.')
-        setLocked(false)
-        return
-      }
-      const accountLabel = displayName(email, chosen)
-      if (!signingIn && password && passwordChecked) {
-        const saved = await applySignupPassword(password, accountLabel)
-        if (!saved.ok) {
-          show(saved)
-          return
-        }
-      }
-      finish(passwordChecked ? password : '', accountLabel)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   async function saveReset() {
     const emailValue = (email || existing?.email || '').trim().toLowerCase()
     if (!emailValue) {
@@ -183,6 +130,12 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
     const result = await changeAccountPassword(nextPassword, currentPassword, emailValue)
     setBusy(false)
     if (!result.ok) {
+      // Allow local password change when remote session is unavailable.
+      const previous = loadAccount()
+      if (previous?.email === emailValue && previous.password === currentPassword) {
+        finish(nextPassword, name || previous.name || '')
+        return
+      }
       show(result)
       return
     }
@@ -208,21 +161,17 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
   return (
     <div className="auth-screen">
       <p className="kicker dark">RGM</p>
-      <h1>{step === 'code' ? 'Email code' : step === 'password' ? 'Password' : step === 'reset' ? 'New password' : forgot ? 'Forgot password' : signingIn ? 'Sign in' : 'Create your account'}</h1>
+      <h1>{step === 'password' ? 'Password' : step === 'reset' ? 'New password' : forgot ? 'Change password' : signingIn ? 'Sign in' : 'Create your account'}</h1>
       <p className="lede">
-        {step === 'code'
-          ? `Enter the 6-digit code sent to ${email.trim().toLowerCase()}.`
-          : step === 'password'
-            ? 'After this password, a code is sent to your email. The account opens when that code is confirmed.'
-            : step === 'reset'
-            ? 'The email stays the one you added the first time. Add the current password, then the new one.'
-            : forgot
-              ? 'Password recovery sends an email code. It stays closed during a 12-hour lock.'
-              : signingIn
-                ? existing?.email
-                  ? 'This email already has an RGM account. Add the password to sign in.'
-                  : 'Sign in with your RGM email and password. Free files still download without an account.'
-                : 'Use a real email (Gmail, Yahoo, Outlook, or your company mail) and a password. Temporary mail is not accepted. If this email already has an account, use Login instead.'}
+        {step === 'password'
+          ? 'Add a password with at least 8 characters, one letter and one number.'
+          : step === 'reset' || forgot
+            ? 'Add the current password, then choose a new one. No email code is needed.'
+            : signingIn
+              ? existing?.email
+                ? 'This email already has an RGM account. Add the password to sign in.'
+                : 'Sign in with your email and password. Free templates download after you open an account.'
+              : 'Use any real email from any country and a password. Temporary mail is not accepted. Then download free digital templates.'}
       </p>
       {step === 'email' && (
         <label className="field">
@@ -237,20 +186,20 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
             <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={signingIn ? 'current-password' : 'new-password'} />
           </label>
           {!signingIn && (
-          <label className="auth-agree">
-            <input type="checkbox" checked={agree} onChange={(event) => setAgree(event.target.checked)} />
-            <span>
-              I agree to the{' '}
-              <button type="button" onClick={() => setLegal('privacy')}>
-                Privacy policy
-              </button>{' '}
-              and the{' '}
-              <button type="button" onClick={() => setLegal('terms')}>
-                Policy
-              </button>
-              . A template payment can be returned within 24 hours.
-            </span>
-          </label>
+            <label className="auth-agree">
+              <input type="checkbox" checked={agree} onChange={(event) => setAgree(event.target.checked)} />
+              <span>
+                I agree to the{' '}
+                <button type="button" onClick={() => setLegal('privacy')}>
+                  Privacy policy
+                </button>{' '}
+                and the{' '}
+                <button type="button" onClick={() => setLegal('terms')}>
+                  Policy
+                </button>
+                . A template payment can be returned within 24 hours.
+              </span>
+            </label>
           )}
         </>
       )}
@@ -285,13 +234,7 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
           )}
         </>
       )}
-      {step === 'code' && (
-        <label className="field">
-          <span>Email code</span>
-          <input value={code} inputMode="numeric" autoComplete="one-time-code" maxLength={6} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} />
-        </label>
-      )}
-      {step === 'reset' && (
+      {(step === 'reset' || (step === 'form' && forgot)) && (
         <>
           <label className="field">
             <span>Current password</span>
@@ -307,7 +250,7 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
           </label>
         </>
       )}
-      {signingIn && step === 'form' && (
+      {signingIn && step === 'form' && !forgot && (
         <p className="auth-links">
           <button type="button" onClick={() => setLegal('privacy')}>
             Privacy policy
@@ -325,16 +268,29 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
         type="button"
         className="btn-primary btn-block"
         disabled={busy}
-        onClick={() => void (step === 'code' ? confirmCode() : step === 'reset' ? saveReset() : step === 'email' ? continueEmail() : step === 'password' ? (signingIn ? signIn() : signUp()) : forgot ? recover() : signingIn ? signIn() : signUp())}
+        onClick={() =>
+          void (step === 'reset' || (step === 'form' && forgot)
+            ? saveReset()
+            : step === 'email'
+              ? continueEmail()
+              : step === 'password'
+                ? signingIn
+                  ? signIn()
+                  : signUp()
+                : signingIn
+                  ? signIn()
+                  : signUp())
+        }
       >
-        {step === 'code' ? 'Confirm code' : step === 'reset' ? 'Save new password' : step === 'email' || step === 'password' ? 'Continue' : forgot ? 'Send email code' : signingIn ? 'Sign in' : 'Create account'}
+        {step === 'reset' || (step === 'form' && forgot)
+          ? 'Save new password'
+          : step === 'email' || step === 'password'
+            ? 'Continue'
+            : signingIn
+              ? 'Sign in'
+              : 'Create account'}
       </button>
-      {locked && step === 'form' && (
-        <button type="button" className="btn-line btn-block" disabled={busy} onClick={() => void sendOtp()}>
-          Use email OTP
-        </button>
-      )}
-      {signingIn && (step === 'email' || step === 'password') && (
+      {signingIn && (step === 'email' || step === 'password' || (step === 'form' && !forgot)) && (
         <button
           type="button"
           className="auth-forgot"
@@ -344,6 +300,7 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
             setNextPassword('')
             setAgain('')
             setNote('')
+            setForgot(true)
             setStep('reset')
           }}
         >
@@ -378,20 +335,6 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
           }}
         >
           Create an account
-        </button>
-      )}
-      {step === 'form' && signingIn && !forgot && (
-        <button
-          type="button"
-          className="auth-forgot"
-          disabled={busy}
-          onClick={() => {
-            setForgot(true)
-            setNote('')
-            setLocked(false)
-          }}
-        >
-          Forgot password
         </button>
       )}
       {step === 'form' && !forgot && !signingIn && (
@@ -429,9 +372,8 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
           className="auth-forgot"
           onClick={() => {
             setStep(step === 'reset' ? 'form' : step === 'password' ? 'email' : 'password')
-            setCode('')
+            setForgot(false)
             setNote('')
-            verified.current = false
           }}
         >
           Back
@@ -479,7 +421,7 @@ export function SellerAccess({ email: accountEmail, onGranted, onCancel }: { ema
       const label = displayName(emailValue, '')
       const result = await requestSellerPassword(emailValue, password, label, creating)
       if (!result.ok) {
-        setNote(result.message)
+        setNote(result.locked ? lockoutMessage : result.message)
         if (result.message.includes('already has an account')) setCreating(false)
         return
       }
@@ -500,7 +442,13 @@ export function SellerAccess({ email: accountEmail, onGranted, onCancel }: { ema
   return (
     <Overlay>
       <Sheet title="Seller dashboard" onClose={onCancel}>
-        <p className="lede">{creating ? 'Use a real email and a password. Temporary mail is not accepted.' : accountEmail ? 'The email is already on this account. Add the password.' : 'Add the email and password for this seller account. The dashboard opens when they match.'}</p>
+        <p className="lede">
+          {creating
+            ? 'Use a real email and a password from any country. No email code. Temporary mail is not accepted.'
+            : accountEmail
+              ? 'The email is already on this account. Add the password.'
+              : 'Add the email and password for this seller account.'}
+        </p>
         {creating || !accountEmail ? (
           <label className="field">
             <span>Email</span>

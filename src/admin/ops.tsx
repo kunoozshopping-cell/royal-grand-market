@@ -5,8 +5,13 @@ import { pageOf, PageBar, usePage } from '../listPage'
 import { OfficialMark } from '../components/FilmClip'
 import { adLabel, confirmAdPayment, reviewAd, splitPayout, type Campaign, type Sponsorship } from '../components/CreatorStudio'
 import { useLive, type FeedRank } from '../control'
-import { publishSharedVideo, uploadPublicFile } from '../mediaSync'
-import { publishSellerListing } from '../sellerFiles'
+import { ensureSupabase } from '../supabaseClient'
+import { publishSharedVideo, uploadPrivateFile, uploadPublicFile } from '../mediaSync'
+import { formatThumbKb, reuploadOptimizedThumbnail, uploadOptimizedThumbnail } from '../imageOptimize'
+import { listingTwinKey } from '../listingTwin'
+import { recordListingRedirects } from '../listingRedirects'
+import { publishSellerListing, sellerListingsKey, unlistSellerListing, type SellerFileListing } from '../sellerFiles'
+import { listingIndexUrls, notifyIndexNow } from './notifyIndexNow'
 import { emptyListingLikes, listingLikesKey } from '../buyerMarket'
 import { formatListingStat, mergeFavoriteCounts, useListingStats, type StatTotals } from '../templateStats'
 import { formatDownloadTime, useDownloadLog } from '../downloadLog'
@@ -1332,6 +1337,8 @@ export function OfficialDesk({
   const [copyrightOpen, setCopyrightOpen] = useState(false)
   const [assetPage, setAssetPage] = usePage(`official-assets|${assets.length}`)
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({})
+  const [optimizeLog, setOptimizeLog] = useState('')
+  const sellerRows = useLive(sellerListingsKey, [] as SellerFileListing[])
 
   const pushedIds = useRef(new Set<string>())
   useEffect(() => {
@@ -1376,7 +1383,14 @@ export function OfficialDesk({
   async function uploadDigital(file: File, index: number, named?: string, about?: string): Promise<OfficialAsset | null> {
     if (pngFile(file)) return null
     const id = `official-${Date.now()}-${index}-${file.size}`
-    const fileUrl = await uploadPublicFile(`official/${id}/${file.name}`, file, file.type || 'application/octet-stream')
+    const client = await ensureSupabase()
+    const uid = client ? (await client.auth.getSession()).data.session?.user?.id : ''
+    if (!uid) return null
+    const fileUrl = await uploadPrivateFile(
+      `${uid}/files/${id}/${file.name}`,
+      file,
+      file.type || 'application/octet-stream',
+    )
     if (!fileUrl) return null
     const amount = Number(price)
     return {
@@ -1409,12 +1423,30 @@ export function OfficialDesk({
       setNotice(`${done} The live shop did not accept the file. Try again.`)
       return false
     }
-    await onAssets([...next, ...assets])
+    // One product once: new rows replace older assets with the same seller + title.
+    const kept = [...next]
+    const twinKeys = new Set(next.map((item) => listingTwinKey({ seller: 'RGM Official', title: item.title, fileUrl: item.fileUrl, id: item.id })))
+    const replacedIds: string[] = []
+    const previous = assets.filter((item) => {
+      const twin = listingTwinKey({ seller: 'RGM Official', title: item.title, fileUrl: item.fileUrl, id: item.id })
+      if (twinKeys.has(twin) && !next.some((row) => row.id === item.id)) {
+        pushedIds.current.delete(item.id)
+        replacedIds.push(item.id)
+        void unlistSellerListing(item.id).catch(() => undefined)
+        return false
+      }
+      return true
+    })
+    if (replacedIds.length && next[0]?.id) {
+      void recordListingRedirects(replacedIds, next[0].id).catch(() => undefined)
+    }
+    await onAssets([...kept, ...previous])
+    notifyIndexNow(next.flatMap((item) => listingIndexUrls(item.id, item.category)))
     setListOk(true)
     setNotice(
       next.length > 1
-        ? `SUCCESS. ${next.length} files are live on RGM. Buyers can download the video files on Buy now.`
-        : `SUCCESS. ${next[0]?.title || 'This file'} is live on RGM. Buyers can download it on Buy now.`,
+        ? `SUCCESS. ${next.length} files are live on RGM. Buyers can open or download them on Buy now.`
+        : `SUCCESS. ${next[0]?.title || 'This file'} is live on RGM. Buyers can open or download it on Buy now.`,
     )
     return true
   }
@@ -1428,8 +1460,42 @@ export function OfficialDesk({
   }
 
   async function removeAsset(asset: OfficialAsset) {
-    const failed = await onAssets(assets.filter((item) => item.id !== asset.id))
-    setNotice(failed ? `${asset.title} is removed in this browser only. The database said: ${failed}` : `${asset.title} is removed from the shop.`)
+    // Drop Buy shelf copy (and title twins), then desk assets, so RGM no longer shows the product.
+    setBusy(true)
+    setListOk(false)
+    const twin = listingTwinKey({
+      seller: officialName,
+      title: asset.title,
+      fileUrl: asset.fileUrl,
+      id: asset.id,
+    })
+    const dropIds = new Set(
+      assets
+        .filter(
+          (item) =>
+            item.id === asset.id ||
+            listingTwinKey({ seller: officialName, title: item.title, fileUrl: item.fileUrl, id: item.id }) === twin,
+        )
+        .map((item) => item.id),
+    )
+    dropIds.add(asset.id)
+    try {
+      await unlistSellerListing(asset.id, { seller: officialName, title: asset.title })
+      for (const id of dropIds) pushedIds.current.delete(id)
+    } catch (error) {
+      setBusy(false)
+      setNotice(`${asset.title} is still on Buy. ${error instanceof Error ? error.message : 'Try again.'}`)
+      return
+    }
+    const nextAssets = assets.filter((item) => !dropIds.has(item.id))
+    const failed = await onAssets(nextAssets)
+    notifyIndexNow(listingIndexUrls(asset.id, asset.category))
+    setBusy(false)
+    setNotice(
+      failed
+        ? `${asset.title} was taken off Buy, but the desk list said: ${failed}`
+        : `${asset.title} is removed from RGM Buy for everyone.`,
+    )
   }
 
   function offerForAmount(current: OfficialAsset['offer'] | OfficialFilm['offer'], amount: number): OfficialAsset['offer'] {
@@ -1476,6 +1542,7 @@ export function OfficialDesk({
         }
       }
       setPriceDrafts((current) => ({ ...current, [id]: String(rounded) }))
+      if (found) notifyIndexNow(listingIndexUrls(found.id, found.category))
       setNotice(rounded > 0 ? `${label} is now $${rounded} on Buy.` : `${label} is free on Buy.`)
     } finally {
       setBusy(false)
@@ -1485,7 +1552,7 @@ export function OfficialDesk({
   async function uploadPhotos(id: string, photos: File[]) {
     const uploaded: string[] = []
     for (const [index, photo] of photos.slice(0, 5).entries()) {
-      const url = await uploadPublicFile(`thumbnails/${id}/photo-${index + 1}-${photo.name}`, photo, photo.type || 'image/jpeg')
+      const url = await uploadOptimizedThumbnail(`thumbnails/${id}/photo-${index + 1}`, photo)
       if (url) uploaded.push(url)
     }
     return uploaded
@@ -1527,7 +1594,7 @@ export function OfficialDesk({
       duration = frame.duration
       if (posterUrl.startsWith('data:')) {
         const blob = await fetch(posterUrl).then((response) => response.blob())
-        const uploaded = await uploadPublicFile(`covers/${id}.jpg`, blob, blob.type || 'image/jpeg')
+        const uploaded = await uploadOptimizedThumbnail(`covers/${id}/poster`, blob)
         if (uploaded) posterUrl = uploaded
       }
     }
@@ -1593,10 +1660,93 @@ export function OfficialDesk({
       const response = await fetch(link)
       const blob = await response.blob()
       if (!response.ok || !blob.type.startsWith('image/')) return ''
-      const ext = blob.type.split('/')[1]?.replace('jpeg', 'jpg') || 'jpg'
-      return await uploadPublicFile(`thumbnails/${id}/cover.${ext}`, blob, blob.type)
+      return (await uploadOptimizedThumbnail(`thumbnails/${id}/cover`, blob)) || ''
     } catch {
       return ''
+    }
+  }
+
+  async function optimizeExistingThumbnails() {
+    if (!canPublish || busy) return
+    setBusy(true)
+    setOptimizeLog('')
+    const lines: string[] = []
+    let changed = 0
+    let skipped = 0
+    try {
+      const nextAssets = [...assets]
+      const assetIndex = new Map(nextAssets.map((row, index) => [row.id, index]))
+      const nextFilms = [...films]
+      const filmIndex = new Map(nextFilms.map((row, index) => [row.id, index]))
+      const shelf = Array.isArray(sellerRows) ? [...sellerRows] : []
+
+      for (let i = 0; i < nextAssets.length; i++) {
+        const asset = nextAssets[i]
+        const cover = asset.thumbnailUrl || asset.thumbs?.[0] || ''
+        if (!cover) {
+          skipped += 1
+          continue
+        }
+        setNotice(`Optimizing thumbnails… ${i + 1}/${nextAssets.length}`)
+        const result = await reuploadOptimizedThumbnail(cover, `thumbnails/${asset.id}/opt`, asset.title)
+        if (!result) {
+          skipped += 1
+          continue
+        }
+        const thumbs = [result.url, ...(asset.thumbs || []).filter((src) => src && src !== cover)].slice(0, 5)
+        const updated = { ...asset, thumbnailUrl: result.url, thumbs }
+        nextAssets[i] = updated
+        lines.push(`${asset.title}: ${formatThumbKb(result.oldBytes)} → ${formatThumbKb(result.newBytes)}`)
+        changed += 1
+        try {
+          await publishSellerListing(officialAssetToSeller(updated))
+        } catch {
+          /* desk asset still updated below */
+        }
+        const fi = filmIndex.get(asset.id)
+        if (fi !== undefined && nextFilms[fi]?.poster === cover) {
+          nextFilms[fi] = { ...nextFilms[fi], poster: result.url }
+        }
+      }
+
+      for (const row of shelf) {
+        if (assetIndex.has(row.id)) continue
+        const cover = row.thumbs?.[0] || ''
+        if (!cover) {
+          skipped += 1
+          continue
+        }
+        setNotice(`Optimizing seller thumbs… ${row.title}`)
+        const result = await reuploadOptimizedThumbnail(cover, `thumbnails/${row.id}/opt`, row.title)
+        if (!result) {
+          skipped += 1
+          continue
+        }
+        const thumbs = [result.url, ...row.thumbs.filter((src) => src && src !== cover)].slice(0, 5)
+        try {
+          await publishSellerListing({ ...row, thumbs })
+          lines.push(`${row.title} (seller): ${formatThumbKb(result.oldBytes)} → ${formatThumbKb(result.newBytes)}`)
+          changed += 1
+        } catch {
+          lines.push(`${row.title}: upload ok but shelf update failed`)
+        }
+      }
+
+      if (changed > 0) {
+        await onAssets(nextAssets)
+        const filmChanged = nextFilms.some((film, index) => film.poster !== films[index]?.poster)
+        if (filmChanged) await onFilms(nextFilms)
+        notifyIndexNow(nextAssets.flatMap((item) => listingIndexUrls(item.id, item.category)))
+      }
+      const summary = `Optimized ${changed} thumbnail${changed === 1 ? '' : 's'}. Skipped ${skipped} (missing or already ≤300 KB). Old files were kept.`
+      setNotice(summary)
+      setOptimizeLog(lines.length ? lines.join('\n') : 'No oversized thumbnails found.')
+      setListOk(changed > 0)
+    } catch {
+      setNotice('Thumbnail optimize stopped. Sign in again and retry.')
+      setListOk(false)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -1746,17 +1896,16 @@ export function OfficialDesk({
       />
       <TagKeywordsField value={tags} onChange={setTags} hint="wedding, card, print, gold, template" />
       <label className="field">
-        <span>
-          {isFacelessProductType(assetCategory)
-            ? 'Full deliverable file link (Drive / Mega / ZIP / MP4)'
-            : 'Or https Drive / ZIP / MP4 link'}
-        </span>
+        <span>Deliverable link (paste any live https link)</span>
         <input
           value={externalFile}
-          onChange={(event) => setExternalFile(event.target.value)}
-          placeholder={isFacelessProductType(assetCategory) ? 'https://drive.google.com/… or https://mega.nz/…' : 'https://…'}
+          onChange={(event) => setExternalFile(event.target.value.trim())}
+          placeholder="Canva template · Google Drive · Mega · PDF · ZIP · MP4 · any https://"
         />
       </label>
+      <p className="lede tight">
+        Buyers get this exact link. Canva / Drive / Mega open in a new tab. Direct PDF / ZIP / MP4 download on the phone. Same title is not listed twice.
+      </p>
       <label className="btn ghost">
         {digital ? digital.name : 'Choose a file, not a PNG'}
         <input
@@ -1797,14 +1946,16 @@ export function OfficialDesk({
             setNotice('Add a demo video file or Demo / preview video URL for Faceless AI Video / B-Roll.')
             return
           }
-          if (!demoFile && !pastedDemo && assetCategory !== 'Custom web & design') {
-            setNotice('Add a demo video file or Demo / preview video URL so buyers can watch a preview.')
-            return
-          }
+          // Canva / Drive / PDF template links: 5 thumbnails are enough; demo video optional.
           const listingTags = parseListingTags(tags)
-          const scan = officialScan({ title: fileTitle, blurb, tags: listingTags, fileName: file?.name || link })
+          const scan = officialScan({
+            title: fileTitle,
+            blurb,
+            tags: listingTags,
+            fileName: file?.name || 'external-link',
+          })
           if (scan.blocked) {
-            void blockOfficial(fileTitle.trim() || file?.name || link, scan.keywords, file?.name || link)
+            void blockOfficial(fileTitle.trim() || file?.name || 'external-link', scan.keywords, file?.name || 'external-link')
             return
           }
           setBusy(true)
@@ -1817,8 +1968,16 @@ export function OfficialDesk({
                 title: fileTitle.trim(),
                 price: Number(price) || 0,
                 offer,
-                files: 'LINK',
-                fileName: 'External file link',
+                files: /canva\.com/i.test(link)
+                  ? 'CANVA'
+                  : /\.pdf(\?|#|$)/i.test(link)
+                    ? 'PDF'
+                    : /\.(zip|rar)(\?|#|$)/i.test(link)
+                      ? 'ZIP'
+                      : /drive\.google|mega\.(nz|io)/i.test(link)
+                        ? 'LINK'
+                        : 'LINK',
+                fileName: /canva\.com/i.test(link) ? 'Canva template link' : 'External file link',
                 blurb: blurb.trim() || 'Official file from RGM.',
                 fileUrl: link,
               } satisfies OfficialAsset)
@@ -2054,7 +2213,26 @@ export function OfficialDesk({
         </button>
       </div>
       {notice && <p className="lede">{notice}</p>}
+      {optimizeLog && (
+        <pre className="lede" style={{ whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto' }}>
+          {optimizeLog}
+        </pre>
+      )}
       {copyrightOpen && <CopyrightWarning onClose={() => setCopyrightOpen(false)} />}
+      <div className="banner-actions" style={{ marginBottom: 12 }}>
+        <button
+          type="button"
+          className="btn"
+          disabled={!canPublish || busy}
+          onClick={() => void optimizeExistingThumbnails()}
+        >
+          {busy ? 'Working…' : 'Optimize existing thumbnails'}
+        </button>
+      </div>
+      <p className="lede">
+        Shrinks product covers over 300 KB to WebP (max 800px) with long browser cache. Uses your signed-in admin
+        session. Does not delete old files.
+      </p>
       {assets.length > 0 && (
         <>
           <h3 className="group-label">{assets.length} files on RGM Official</h3>

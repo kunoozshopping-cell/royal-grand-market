@@ -1,5 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import {
+  CARD_WIDTH,
+  DETAIL_WIDTH,
+  cardSizes,
+  cardSrcSet,
+  detailSizes,
+  detailSrcSet,
+  resizedMediaUrl,
+} from '../mediaUrl'
 
 export type IconName =
   | 'home'
@@ -26,6 +35,20 @@ export type IconName =
   | 'compress'
   | 'close'
   | 'layers'
+
+/** Only the active screen may expose an H1 — hidden tabs demote to <p> so client nav never stacks headings. */
+export function PageH1({
+  active,
+  className,
+  children,
+}: {
+  active: boolean
+  className?: string
+  children: ReactNode
+}) {
+  if (active) return <h1 className={className}>{children}</h1>
+  return <p className={className}>{children}</p>
+}
 
 export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
   if (name === 'heartFill') {
@@ -211,16 +234,73 @@ export function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
   }
 }
 
-export function Photo({ src, alt = '', eager = false }: { src: string; alt?: string; eager?: boolean }) {
+export function Photo({
+  src,
+  alt = '',
+  eager = false,
+  priority = false,
+  width = 400,
+  height = 300,
+  sizes,
+  srcSet,
+  variant = 'card',
+}: {
+  src: string
+  alt?: string
+  eager?: boolean
+  /** First-screen / LCP: eager + fetchpriority high. */
+  priority?: boolean
+  width?: number
+  height?: number
+  sizes?: string
+  srcSet?: string
+  /** card → ~480px transform; detail → ~1200px; raw → no transform. */
+  variant?: 'card' | 'detail' | 'hero' | 'raw'
+}) {
+  const boot = eager || priority
+  let href = src
+  let set = srcSet
+  let layoutSizes = sizes
+  if (variant !== 'raw' && src) {
+    if (variant === 'hero') {
+      href = resizedMediaUrl(src, { width: width || 1200, quality: 70 })
+    } else if (variant === 'detail') {
+      href = resizedMediaUrl(src, { width: DETAIL_WIDTH, quality: 75 })
+      set = set || detailSrcSet(src)
+      layoutSizes = layoutSizes || detailSizes()
+    } else {
+      href = resizedMediaUrl(src, { width: CARD_WIDTH, quality: 72 })
+      set = set || cardSrcSet(src)
+      layoutSizes = layoutSizes || cardSizes()
+    }
+  }
   return (
     <img
-      src={src}
+      src={href}
       alt={alt}
-      loading={eager ? 'eager' : 'lazy'}
+      width={width}
+      height={height}
+      sizes={layoutSizes || undefined}
+      srcSet={set || undefined}
+      loading={boot ? 'eager' : 'lazy'}
+      fetchPriority={priority ? 'high' : 'auto'}
       decoding="async"
       referrerPolicy="no-referrer"
+      className="rgm-photo"
       onError={(event) => {
-        event.currentTarget.style.display = 'none'
+        // Fall back once to the original URL if the transform endpoint fails.
+        const node = event.currentTarget
+        if (node.dataset.rgmFallback === '1') {
+          node.style.display = 'none'
+          return
+        }
+        if (src && node.src !== src) {
+          node.dataset.rgmFallback = '1'
+          node.src = src
+          node.removeAttribute('srcset')
+          return
+        }
+        node.style.display = 'none'
       }}
     />
   )

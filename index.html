@@ -3,36 +3,37 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#100e0c" />
+    <meta name="theme-color" content="#111111" />
     <!-- rgm:seo:start -->
-    <title>Royal Grand Market (RGM) — Free Templates, Planners & Faceless B-Roll Videos</title>
-    <meta name="description" content="Download free digital templates, printable planners, social media kits and faceless 4K vertical B-roll video loops. New files added weekly on Royal Grand Market." />
-    <link rel="canonical" href="https://royalgrandmarket.com/" />
+    <!-- SPA shell only: no homepage canonical here — / is SSR via api/render-home; client sets route heads. -->
+    <title>Future-Ready Digital Assets | Royal Grand Market</title>
+    <meta name="description" content="Royal Grand Market — future-ready digital assets for modern creators. Free planners, social kits, and faceless B-roll. Instant download." />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Royal Grand Market" />
-    <meta property="og:title" content="Royal Grand Market (RGM) — Free Templates, Planners & Faceless B-Roll Videos" />
-    <meta property="og:description" content="Download free digital templates, printable planners, social media kits and faceless 4K vertical B-roll video loops. New files added weekly on Royal Grand Market." />
-    <meta property="og:url" content="https://royalgrandmarket.com/" />
+    <meta property="og:title" content="Future-Ready Digital Assets | Royal Grand Market" />
+    <meta property="og:description" content="Royal Grand Market — future-ready digital assets for modern creators. Free planners, social kits, and faceless B-roll. Instant download." />
     <meta property="og:image" content="https://royalgrandmarket.com/og-default.png" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Royal Grand Market (RGM) — Free Templates, Planners & Faceless B-Roll Videos" />
-    <meta name="twitter:description" content="Download free digital templates, printable planners, social media kits and faceless 4K vertical B-roll video loops. New files added weekly on Royal Grand Market." />
+    <meta name="twitter:title" content="Future-Ready Digital Assets | Royal Grand Market" />
+    <meta name="twitter:description" content="Royal Grand Market — future-ready digital assets for modern creators. Free planners, social kits, and faceless B-roll. Instant download." />
     <meta name="twitter:image" content="https://royalgrandmarket.com/og-default.png" />
     <!-- rgm:seo:end -->
+    <!-- TODO: fill Organization.sameAs with social profile URLs when ready -->
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@graph": [
           {
             "@type": "Organization",
-            "name": "Royal Grand Market",
-            "alternateName": "RGM",
+            "name": "Royal Grand Market - Digital Downloads",
+            "alternateName": ["Royal Grand Market", "RGM"],
             "url": "https://royalgrandmarket.com/",
-            "logo": "https://royalgrandmarket.com/og-default.png"
+            "logo": "https://royalgrandmarket.com/og-default.png",
+            "sameAs": []
           },
           {
             "@type": "WebSite",
-            "name": "Royal Grand Market",
+            "name": "Royal Grand Market - Digital Downloads",
             "url": "https://royalgrandmarket.com/",
             "potentialAction": {
               "@type": "SearchAction",
@@ -44,22 +45,42 @@
       }
     </script>
     <style>
-      html, body, #root { height: 100%; margin: 0; background: #100e0c; }
-      #root:empty { display: grid; place-items: center; color: #f6efe4; font: 520 42px/1 Georgia, serif; }
+      html, body, #root { height: 100%; margin: 0; background: #111111; }
+      #root:empty { display: grid; place-items: center; color: #f4f4f5; font: 800 42px/1 Syne, Georgia, sans-serif; }
       #root:empty::after { content: "RGM"; }
+      /* SEO HTML stays in source for Google/Bing; hide the raw link wall so users do not see a red text flash before React. */
+      #root > .seo-fallback {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
     </style>
-    <link rel="preconnect" href="https://ytuhvzfgfdreqzwtfndh.supabase.co" crossorigin />
+    <link rel="preconnect" href="https://images.unsplash.com" crossorigin />
+    <link rel="dns-prefetch" href="https://ytuhvzfgfdreqzwtfndh.supabase.co" />
+    <link
+      rel="preload"
+      as="image"
+      href="https://images.unsplash.com/photo-1529333166437-7750a6dd5a70?auto=format&fit=crop&w=1200&h=750&q=70&fm=webp"
+      fetchpriority="high"
+      type="image/webp"
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,500;0,600;1,500&family=Outfit:wght@300;400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap"
       rel="stylesheet"
       media="print"
       onload="this.media='all'"
     />
     <noscript>
       <link
-        href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,500;0,600;1,500&family=Outfit:wght@300;400;500;600;700&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap"
         rel="stylesheet"
       />
     </noscript>

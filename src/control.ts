@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { cleanDocument } from './clearSamples'
 import { redeemOffers } from './data'
 import type { Purchase } from './paypal'
-import { pullDocument, pushDocument, supabase } from './supabaseClient'
+import { ensureSupabase, pullDocument, pushDocument } from './supabaseClient'
 
 export const bannerKey = 'rgm-home-banners'
 export const ordersKey = 'rgm-orders'
@@ -35,8 +35,9 @@ export async function toggleSubscription(channel: string, email: string) {
   if (!name || !who) return false
   const local = cleanSubscriptions(readJson(subscriptionsKey, []))
   let remote: ChannelSubscription[] = []
-  if (supabase) {
-    const { data } = await supabase.from('desk_documents').select('payload').eq('key', subscriptionsKey).maybeSingle()
+  const client = await ensureSupabase()
+  if (client) {
+    const { data } = await client.from('desk_documents').select('payload').eq('key', subscriptionsKey).maybeSingle()
     remote = cleanSubscriptions(data?.payload)
   }
   const others = remote.filter((item) => item.email.toLowerCase() !== who)
@@ -53,8 +54,8 @@ export async function toggleSubscription(channel: string, email: string) {
     ? base.filter((item) => !(item.channel.toLowerCase() === name.toLowerCase() && item.email.toLowerCase() === who))
     : [{ channel: name, email: who }, ...base]
   writeJson(subscriptionsKey, next)
-  if (supabase) {
-    await supabase.from('desk_documents').upsert({
+  if (client) {
+    await client.from('desk_documents').upsert({
       key: subscriptionsKey,
       payload: next,
       updated_at: new Date().toISOString(),
@@ -206,7 +207,14 @@ export function readJson<T>(key: string, fallback: T): T {
   }
 }
 
-export function writeJson(key: string, value: unknown) {
+export function writeJson(key: string, value: unknown, options?: { fromRemote?: boolean }) {
+  // Rows this browser just added (admin listed a file, seller uploaded, buyer posted) are remembered
+  // for a few minutes so a slow Supabase reply does not hide them. Rows that came from Supabase are not.
+  if (!options?.fromRemote && mergeDeskKeys.has(key) && Array.isArray(value)) {
+    const before = new Set(rowIds(readJson<unknown[]>(key, [])))
+    const added = rowIds(value).filter((id) => !before.has(id))
+    if (added.length > 0) markPending(key, added)
+  }
   try {
     localStorage.setItem(key, JSON.stringify(value))
   } catch {
@@ -249,20 +257,79 @@ const mergeDeskKeys = new Set([
   'rgm-house-post-comments',
 ])
 
-/** Keep brand-new local rows that remote has not returned yet (admin just listed). */
+const pendingKey = 'rgm-pending-rows'
+/** How long a row this browser added may wait for Supabase before it is treated as deleted. */
+const PENDING_MS = 15 * 60 * 1000
+type PendingBook = Record<string, Record<string, number>>
+
+function rowIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item) => {
+    if (!item || typeof item !== 'object' || !('id' in item)) return []
+    const id = String((item as { id: unknown }).id)
+    return id ? [id] : []
+  })
+}
+
+function readPending(): PendingBook {
+  try {
+    const raw = localStorage.getItem(pendingKey)
+    const parsed: unknown = raw ? JSON.parse(raw) : {}
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as PendingBook) : {}
+  } catch {
+    return {}
+  }
+}
+
+function savePending(book: PendingBook) {
+  try {
+    localStorage.setItem(pendingKey, JSON.stringify(book))
+  } catch {
+    /* storage full or blocked: rows simply follow Supabase */
+  }
+}
+
+function markPending(key: string, ids: string[]) {
+  const book = readPending()
+  const now = Date.now()
+  const rows = { ...(book[key] || {}) }
+  ids.forEach((id) => {
+    rows[id] = now
+  })
+  book[key] = rows
+  savePending(book)
+}
+
+/** Ids this browser added to `key` in the last few minutes that Supabase may not have yet. */
+export function freshLocalIds(key: string): Set<string> {
+  const rows = readPending()[key] || {}
+  const now = Date.now()
+  return new Set(Object.entries(rows).filter(([, at]) => typeof at === 'number' && now - at < PENDING_MS).map(([id]) => id))
+}
+
+/**
+ * Supabase is the single source of truth for every visitor.
+ * A row that is only in this browser is kept ONLY if this browser added it in the last few minutes
+ * (it may not have reached Supabase yet). Anything else that Supabase no longer has was deleted
+ * on the desk, so it disappears here too.
+ */
 function mergeDeskArrays<T>(key: string, remote: T, local: T): T {
   if (!mergeDeskKeys.has(key) || !Array.isArray(remote) || !Array.isArray(local)) return remote
-  const remoteIds = new Set(
-    remote.flatMap((item) => {
-      if (!item || typeof item !== 'object' || !('id' in item)) return []
-      const id = String((item as { id: unknown }).id)
-      return id ? [id] : []
-    }),
-  )
+  const remoteIds = new Set(rowIds(remote))
+  const book = readPending()
+  const now = Date.now()
+  const waiting: Record<string, number> = {}
+  Object.entries(book[key] || {}).forEach(([id, at]) => {
+    if (!remoteIds.has(id) && typeof at === 'number' && now - at < PENDING_MS) waiting[id] = at
+  })
+  if (JSON.stringify(waiting) !== JSON.stringify(book[key] || {})) {
+    book[key] = waiting
+    savePending(book)
+  }
   const extras = local.filter((item) => {
     if (!item || typeof item !== 'object' || !('id' in item)) return false
     const id = String((item as { id: unknown }).id)
-    return id.length > 0 && !remoteIds.has(id)
+    return id.length > 0 && !remoteIds.has(id) && id in waiting
   })
   if (extras.length === 0) return remote
   return [...extras, ...remote] as T
@@ -270,11 +337,10 @@ function mergeDeskArrays<T>(key: string, remote: T, local: T): T {
 
 type DeskListener = (payload: unknown) => void
 const deskListeners = new Map<string, Set<DeskListener>>()
-let deskChannel: ReturnType<NonNullable<typeof supabase>['channel']> | null = null
+let deskChannel: { topic?: string } | null = null
 let deskWatchers = 0
 
 function watchDeskKey(key: string, listener: DeskListener) {
-  if (!supabase) return () => undefined
   let set = deskListeners.get(key)
   if (!set) {
     set = new Set()
@@ -282,24 +348,31 @@ function watchDeskKey(key: string, listener: DeskListener) {
   }
   set.add(listener)
   deskWatchers += 1
-  if (!deskChannel) {
-    deskChannel = supabase
-      .channel('rgm-desk-documents')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'desk_documents' }, (message) => {
-        const row = message.new as { key?: string; payload?: unknown } | null
-        if (!row?.key || row.payload === undefined) return
-        deskListeners.get(row.key)?.forEach((fn) => fn(row.payload))
-      })
-      .subscribe()
-  }
+  let cancelled = false
+  void ensureSupabase().then((client) => {
+    if (cancelled || !client) return
+    if (!deskChannel) {
+      deskChannel = client
+        .channel('rgm-desk-documents')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'desk_documents' }, (message) => {
+          const row = message.new as { key?: string; payload?: unknown } | null
+          if (!row?.key || row.payload === undefined) return
+          deskListeners.get(row.key)?.forEach((fn) => fn(row.payload))
+        })
+        .subscribe()
+    }
+  })
   return () => {
+    cancelled = true
     set!.delete(listener)
     if (set!.size === 0) deskListeners.delete(key)
     deskWatchers -= 1
-    if (deskWatchers <= 0 && deskChannel && supabase) {
-      void supabase.removeChannel(deskChannel)
+    if (deskWatchers <= 0 && deskChannel) {
+      const channel = deskChannel
       deskChannel = null
-      deskWatchers = 0
+      void ensureSupabase().then((client) => {
+        if (client && channel) void client.removeChannel(channel as never)
+      })
     }
   }
 }
@@ -308,7 +381,13 @@ export function useLive<T>(key: string, fallback: T, options?: { idle?: boolean 
   const fallbackRef = useRef(fallback)
   fallbackRef.current = fallback
   const idle = options?.idle === true
-  const [value, setValue] = useState<T>(() => cleanDocument(key, readJson(key, fallback)))
+  const [value, setValue] = useState<T>(() => {
+    try {
+      return cleanDocument(key, readJson(key, fallback))
+    } catch {
+      return fallback
+    }
+  })
   const valueRef = useRef(value)
   valueRef.current = value
   const commit = (next: T) => {
@@ -325,7 +404,6 @@ export function useLive<T>(key: string, fallback: T, options?: { idle?: boolean 
     return () => window.removeEventListener('storage', sync)
   }, [key])
   useEffect(() => {
-    if (!supabase) return
     let alive = true
     const apply = (payload: T, source: T) => {
       if (!alive) return
@@ -333,7 +411,7 @@ export function useLive<T>(key: string, fallback: T, options?: { idle?: boolean 
       const merged = mergeDeskArrays(key, payload, local)
       const clean = withoutDeletedVideos(key, preferSavedBanners(key, cleanDocument(key, merged)))
       if (clean == null) return
-      if (!sameValue(local, clean)) writeJson(key, clean)
+      if (!sameValue(local, clean)) writeJson(key, clean, { fromRemote: true })
       commit(clean)
       if (key === 'rgm-public-videos' && Array.isArray(source) && Array.isArray(clean) && clean.length !== source.length) {
         void pushDocument(key, clean)

@@ -91,9 +91,13 @@ async function pullDesk(base, key, anon) {
 function staticPages() {
   const pages = [
     { path: '/', changefreq: 'daily', priority: '1.0' },
+    { path: '/about', changefreq: 'yearly', priority: '0.4' },
+    { path: '/contact', changefreq: 'yearly', priority: '0.4' },
+    { path: '/license', changefreq: 'yearly', priority: '0.4' },
     { path: '/privacy', changefreq: 'yearly', priority: '0.3' },
     { path: '/terms', changefreq: 'yearly', priority: '0.3' },
     { path: '/refund', changefreq: 'yearly', priority: '0.3' },
+    { path: '/sell', changefreq: 'monthly', priority: '0.5' },
     { path: '/builder', changefreq: 'weekly', priority: '0.5' },
     { path: '/studio/', changefreq: 'weekly', priority: '0.5' },
   ]
@@ -226,28 +230,48 @@ export async function writeSitemap() {
     }
   }
 
-  const seen = new Set()
-  const urls = []
-  for (const row of [...staticPages().map((item) => ({ ...item, lastmod: TODAY })), ...productPaths(docs)]) {
-    if (seen.has(row.path)) continue
-    seen.add(row.path)
-    urls.push(row)
-  }
-
-  const xml = render(urls)
-  writeFileSync(join(ROOT, 'public', 'sitemap.xml'), xml)
+  // Live product/shop/video sitemaps are api/*. Trust pages stay static (Hobby function limit).
+  // Do not write a static public/sitemap.xml — /sitemap.xml 301s to /sitemap-index.xml.
+  const trustSlugs = ['about', 'contact', 'license', 'privacy', 'terms', 'refund', 'sell']
+  writeFileSync(
+    join(ROOT, 'public', 'sitemap-pages.xml'),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${trustSlugs
+  .map(
+    (slug) => `  <url>
+    <loc>${ORIGIN}/${slug}</loc>
+    <lastmod>${TODAY}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.4</priority>
+  </url>`,
+  )
+  .join('\n')}
+</urlset>
+`,
+  )
   writeFileSync(
     join(ROOT, 'public', 'robots.txt'),
     `User-agent: *
 Allow: /
-Disallow: /admin.html
 Disallow: /api/
 
-Sitemap: ${ORIGIN}/sitemap.xml
 Sitemap: ${ORIGIN}/sitemap-index.xml
+Sitemap: ${ORIGIN}/sitemap-products.xml
+Sitemap: ${ORIGIN}/sitemap-categories.xml
+Sitemap: ${ORIGIN}/sitemap-shops.xml
+Sitemap: ${ORIGIN}/sitemap-videos.xml
+Sitemap: ${ORIGIN}/sitemap-pages.xml
 `,
   )
-  return urls.length
+  const seen = new Set()
+  let count = 0
+  for (const row of [...staticPages().map((item) => ({ ...item, lastmod: TODAY })), ...productPaths(docs)]) {
+    if (seen.has(row.path)) continue
+    seen.add(row.path)
+    count += 1
+  }
+  return count
 }
 
 export function sitemapPlugin() {
@@ -263,7 +287,7 @@ const startedDirectly = process.argv[1] && import.meta.url === pathToFileURL(pro
 if (startedDirectly) {
   writeSitemap()
     .then((count) => {
-      console.log(`sitemap.xml wrote ${count} URLs`)
+      console.log(`robots.txt refreshed; live sitemap URLs counted ${count}`)
     })
     .catch((error) => {
       console.error(error instanceof Error ? error.message : error)

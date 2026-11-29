@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { attachmentName, downloadDeliverable, downloadFromStream, isVideoDeliverable, saveToDevice, savedOnPhone } from './fileDownload'
+import { attachmentName, downloadDeliverable, downloadFromStream, isVideoDeliverable, saveToDevice, savedOnPhone, shouldOpenDeliverableInBrowser } from './fileDownload'
 import { supabase } from './supabaseClient'
 
 export type LibraryRow = {
@@ -189,10 +189,14 @@ export async function claimAndDownload(claim: LibraryClaim): Promise<LibraryResu
   const { token } = await authHeaders()
   const free = (claim.price || 0) <= 0
 
+  const openMessage = shouldOpenDeliverableInBrowser(claim.fileUrl || '')
+    ? 'Link opened. Use the Canva / Drive / Mega page to copy or download your file.'
+    : savedOnPhone
+
   if (!token) {
     if (!free) return { ok: false, needAuth: true, message: 'Sign in to download this file.' }
     const ok = await downloadClaimFile(claim, filename, mime)
-    if (ok) return { ok: true, needAuth: false, message: savedOnPhone }
+    if (ok) return { ok: true, needAuth: false, message: openMessage }
     return { ok: false, needAuth: false, message: 'The file could not be downloaded. Try again.' }
   }
 
@@ -209,7 +213,7 @@ export async function claimAndDownload(claim: LibraryClaim): Promise<LibraryResu
 
   await insertLocalClaim(claim, filename, mime, kind)
   const ok = await downloadClaimFile(claim, filename, mime)
-  if (ok) return { ok: true, needAuth: false, message: savedOnPhone }
+  if (ok) return { ok: true, needAuth: false, message: openMessage }
   return { ok: false, needAuth: false, message: remote.message || 'The file could not be downloaded. Try again.' }
 }
 

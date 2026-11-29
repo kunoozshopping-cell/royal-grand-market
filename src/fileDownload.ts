@@ -27,6 +27,35 @@ export function downloadUrl(raw: string) {
   return url
 }
 
+/**
+ * Canva templates, Mega, Figma, Docs, etc. are not direct file bytes —
+ * the buyer must open the live link in a new tab.
+ */
+export function shouldOpenDeliverableInBrowser(raw: string) {
+  const url = raw.trim()
+  if (!url) return false
+  if (driveId(url)) return false
+  try {
+    const host = new URL(url).hostname.toLowerCase()
+    if (/canva\.com$/.test(host) || host.endsWith('.canva.com')) return true
+    if (/mega\.(nz|io)$/.test(host) || host.endsWith('.mega.nz')) return true
+    if (/figma\.com|notion\.(so|site)|miro\.com|airtable\.com|adobe\.com|behance\.net|gumroad\.com|etsy\.com|mediafire\.com|wetransfer\.com|box\.com|onedrive\.live\.com|sharepoint\.com/.test(host)) {
+      return true
+    }
+    if (/docs\.google\.com|sheets\.google\.com|slides\.google\.com/.test(host)) return true
+  } catch {
+    return false
+  }
+  return false
+}
+
+export function openDeliverableLink(raw: string) {
+  const href = downloadUrl(raw)
+  if (!href || typeof window === 'undefined') return false
+  window.open(href, '_blank', 'noopener,noreferrer')
+  return true
+}
+
 function safePart(value: string) {
   return value.replace(/[^\w.\- ]+/g, '').replace(/\s+/g, '_').slice(0, 48).replace(/^_+|_+$/g, '')
 }
@@ -138,9 +167,13 @@ async function blobFromUrl(href: string) {
 
 export const savedOnPhone = 'Saved on this phone. Open Files, Downloads, or Gallery.'
 
-/** Fetch the file and save it on this device. Falls back to a native download if the host blocks CORS. */
+/** Fetch the file and save it on this device. Opens Canva/Mega/template links in a new tab. */
 export async function downloadDeliverable(rawUrl: string, filename: string, mime = '') {
-  const href = downloadUrl(rawUrl)
+  const raw = rawUrl.trim()
+  if (!raw) return false
+  if (shouldOpenDeliverableInBrowser(raw)) return openDeliverableLink(raw)
+
+  const href = downloadUrl(raw)
   const name = fileNameFrom(href, filename, mime)
   const type = guessType(name, mime)
   if (!href) return false
@@ -148,7 +181,8 @@ export async function downloadDeliverable(rawUrl: string, filename: string, mime
     const packed = await blobFromUrl(href)
     return saveToDevice(packed.blob, name, type || packed.type)
   } catch {
-    clickDownload(href, name)
+    // Last resort: open the live link so Drive/PDF/ZIP still reach the buyer.
+    openDeliverableLink(raw)
     return true
   }
 }

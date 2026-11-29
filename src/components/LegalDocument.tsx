@@ -1,46 +1,50 @@
 import { useEffect } from 'react'
+import { SiteFooter } from './SiteFooter'
 import { legalPages, type LegalPage } from '../legal'
+import { TRUST_PAGES, trustRoute, type TrustSlug } from '../trustContent'
 
-const publicPages = ['privacy', 'terms', 'refund'] as const
-
-export function legalRoute(): LegalPage | null {
-  const path = window.location.pathname.replace(/\/$/, '') || '/'
-  if (path === '/privacy') return 'privacy'
-  if (path === '/terms') return 'terms'
-  if (path === '/refund') return 'refund'
-  return null
+export function legalRoute(): TrustSlug | null {
+  return trustRoute()
 }
 
+/** In-app policy sheets (AuthGate / Profile) — uses legal.ts copy. */
 export function LegalCopy({ page }: { page: LegalPage }) {
   return (
     <>
       {legalPages[page].sections.map((paragraph, index) => (
-        <p key={index} className="lede">{paragraph}</p>
+        <p key={index} className="lede">
+          {paragraph}
+        </p>
       ))}
     </>
   )
 }
 
-export function LegalDocument({ page }: { page: LegalPage }) {
-  const doc = legalPages[page]
+export function LegalDocument({ page }: { page: TrustSlug }) {
+  const doc = TRUST_PAGES[page]
   useEffect(() => {
-    document.title = `${doc.title} — Royal Grand Market`
+    document.title = doc.title
   }, [doc.title])
   return (
-    <main className="legal-page">
-      <article className="legal-page-inner">
+    <div className="legal-page">
+      <main className="legal-page-inner">
         <p className="stage-kicker">RGM</p>
-        <h1>{doc.title}</h1>
-        <LegalCopy page={page} />
+        <h1>{doc.h1}</h1>
+        {doc.sections.map((paragraph, index) => (
+          <p key={index} className="lede">
+            {paragraph}
+          </p>
+        ))}
         <nav className="legal-links" aria-label="Policies">
-          {publicPages.map((key) => (
-            <a key={key} href={key === 'privacy' ? '/privacy' : key === 'terms' ? '/terms' : '/refund'} aria-current={key === page ? 'page' : undefined}>
-              {legalPages[key].title}
+          {(Object.keys(TRUST_PAGES) as TrustSlug[]).map((key) => (
+            <a key={key} href={`/${key}`} aria-current={key === page ? 'page' : undefined}>
+              {TRUST_PAGES[key].h1}
             </a>
           ))}
           <a href="/">Royal Grand Market</a>
         </nav>
-      </article>
-    </main>
+      </main>
+      <SiteFooter />
+    </div>
   )
 }

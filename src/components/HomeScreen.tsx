@@ -2,13 +2,19 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { applyShelf, bannerKey, catalogKey, dealPin, defaultFeed, emptyCatalog, emptyIds, feedKey, holdsKey, liveFeed, rankFeed, shopPin, useLive, writeJson } from '../control'
 import { adsKey, officialName, starterShops } from '../governance'
 import { adRuns, dealsKey, starterAds, starterDeals } from './CreatorStudio'
+import { listingTwinKey } from '../listingTwin'
 import { asShopListing, sellerListingsKey, type SellerFileListing } from '../sellerFiles'
 import { freeSellerBanner, listings, money, starterBanners, type HomeBanner } from '../data'
 import { pushDocument } from '../supabaseClient'
 import { bannerScheduled, officialTemplates, useGovernance } from '../governance'
 import { pageOf, PageBar, usePage } from '../listPage'
 import { useImpressions } from '../templateStats'
-import { BlueTick, Icon, Photo } from './ui'
+import { BlueTick, Icon, PageH1, Photo } from './ui'
+import { EmailCapture } from './EmailCapture'
+import { t, useBuyerLocale } from '../buyerLocale'
+import { SiteFooter } from './SiteFooter'
+import { DigitalAssetsArt } from './DigitalAssetsArt'
+import { normalizeMarket } from '../catalogTaxonomy'
 import {
   addHousePostComment,
   emptyHousePostComments,
@@ -50,15 +56,16 @@ export function HomeScreen({
   buyerEmail?: string
   onNeedAccount?: () => void
 }) {
+  useBuyerLocale()
   const [query, setQuery] = useState('')
-  const catalog = useLive(catalogKey, emptyCatalog)
-  const holds = useLive(holdsKey, emptyIds)
+  const catalog = useLive(catalogKey, emptyCatalog, { idle: true })
+  const holds = useLive(holdsKey, emptyIds, { idle: true })
   const { assets, closedSellers, verified, shops, copyrights } = useGovernance()
   const allAds = useLive(adsKey, starterAds, { idle: true })
   const ads = allAds.filter((ad) => adRuns(ad))
   const deals = useLive(dealsKey, starterDeals, { idle: true })
-  const sellerRows = useLive(sellerListingsKey, [] as SellerFileListing[])
-  const feedRank = liveFeed(useLive(feedKey, defaultFeed))
+  const sellerRows = useLive(sellerListingsKey, [] as SellerFileListing[], { idle: true })
+  const feedRank = liveFeed(useLive(feedKey, defaultFeed, { idle: true }))
   const approved = new Set([
     officialName.toLowerCase(),
     ...(Array.isArray(shops) ? shops : starterShops).filter((item) => item.status === 'approved').map((item) => item.name.toLowerCase()),
@@ -66,9 +73,13 @@ export function HomeScreen({
   const sellerTemplates = (Array.isArray(sellerRows) ? sellerRows : []).filter((item) => approved.has(item.seller.toLowerCase())).map(asShopListing)
   const shelf = useMemo(() => {
     const seen = new Set<string>()
+    const twinSeen = new Set<string>()
     const items = [...officialTemplates(assets), ...listings, ...sellerTemplates].filter((item) => {
-      if (seen.has(item.id)) return false
+      if (!item?.id || seen.has(item.id)) return false
+      const twin = listingTwinKey(item)
+      if (twinSeen.has(twin)) return false
       seen.add(item.id)
+      twinSeen.add(twin)
       return true
     })
     return rankFeed(applyShelf(items, catalog, [...holds, ...closedSellers]).filter((item) => !copyrights.has(item.id)), feedRank)
@@ -99,12 +110,12 @@ export function HomeScreen({
     (searching ? pageOf(results, resultPage) : [...featured, ...pageOf(more, morePage)]).map((item) => item.id),
     !hidden,
   )
-  const housePosts = (useLive(housePostsKey, emptyHousePosts) as HousePost[])
+  const housePosts = (useLive(housePostsKey, emptyHousePosts, { idle: true }) as HousePost[])
     .filter((item) => item.live && item.imageUrl)
     .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt) || right.id.localeCompare(left.id))
   const houseLikes = useLive(housePostLikesKey, emptyHousePostLikes, { idle: true })
   const houseComments = useLive(housePostCommentsKey, emptyHousePostComments, { idle: true })
-  const deskBanners = useLive(bannerKey, starterBanners)
+  const deskBanners = useLive(bannerKey, starterBanners, { idle: true })
   useEffect(() => {
     let saved: HomeBanner[] = []
     try {
@@ -123,15 +134,37 @@ export function HomeScreen({
   }, [deskBanners])
   const banners = (Array.isArray(deskBanners) ? deskBanners : []).map((banner) => ({
     ...banner,
-    place: banner.place === 'below' ? 'below' : 'above',
+    // Seller offer stays secondary — never the buyer LCP hero.
+    place: banner.id === freeSellerBanner.id ? 'below' : banner.place === 'below' ? 'below' : 'above',
     live: banner.live !== false,
   })) as HomeBanner[]
-  const above = banners.filter((banner) => bannerScheduled(banner) && banner.place === 'above')
-  const below = banners.filter((banner) => bannerScheduled(banner) && banner.place === 'below')
+  const above = banners.filter((banner) => bannerScheduled(banner) && banner.place === 'above' && banner.id !== freeSellerBanner.id)
+  const below = banners.filter((banner) => bannerScheduled(banner) && (banner.place === 'below' || banner.id === freeSellerBanner.id))
+  const marketOf = (item: (typeof shelf)[number]) =>
+    normalizeMarket('market' in item && item.market ? item.market : 'category' in item ? String(item.category || '') : '')
+  const planners = shelf.filter((item) => marketOf(item) === 'Planners & trackers').slice(0, 8)
+  const faceless = shelf.filter((item) => marketOf(item) === 'Faceless video & B-roll').slice(0, 8)
+  const social = shelf.filter((item) => marketOf(item) === 'Social media & templates').slice(0, 8)
+  const searchField = (
+    <div className={`search${searching ? '' : ' home-search-below'}`}>
+      <Icon name="search" size={18} />
+      <input
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="Search templates or sellers"
+        aria-label="Search templates"
+      />
+      {query && (
+        <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}>
+          <Icon name="close" size={16} />
+        </button>
+      )}
+    </div>
+  )
 
   return (
     <section className="screen" hidden={hidden}>
-      <header className="topbar home-top">
+      <header className={`topbar home-top ${searching ? 'is-searching' : 'is-browse'}`}>
         <div className="home-top-row">
           <div className="brand-lockup">
             <div className="mark">R</div>
@@ -144,24 +177,14 @@ export function HomeScreen({
             <Icon name="bell" size={18} />
           </button>
         </div>
-        <div className="search">
-          <Icon name="search" size={18} />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search templates or sellers"
-            aria-label="Search templates"
-          />
-          {query && (
-            <button type="button" className="search-clear" aria-label="Clear search" onClick={() => setQuery('')}>
-              <Icon name="close" size={16} />
-            </button>
-          )}
-        </div>
+        {searching ? searchField : null}
       </header>
 
       {searching ? (
         <>
+          <PageH1 active={!hidden} className="page-title">
+            Search templates
+          </PageH1>
           <div className="count-row">
             <span>
               {results.length} {results.length === 1 ? 'file' : 'files'}
@@ -176,7 +199,16 @@ export function HomeScreen({
             <>
             <div className="result-list">
               {pageOf(results, resultPage).map((item) => (
-                <button key={item.id} type="button" className="result" data-listing-id={item.id} onClick={() => onOpenTemplate(item.id)}>
+                <a
+                  key={item.id}
+                  className="result"
+                  data-listing-id={item.id}
+                  href={`/item/${encodeURIComponent(item.id)}`}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    onOpenTemplate(item.id)
+                  }}
+                >
                   <span className="result-img" style={{ background: item.tone }}>
                     <Photo src={item.image} alt={item.title} />
                   </span>
@@ -188,7 +220,7 @@ export function HomeScreen({
                     </span>
                   </span>
                   <em>{money(item.price)}</em>
-                </button>
+                </a>
               ))}
             </div>
             <PageBar page={resultPage} total={results.length} onPage={setResultPage} />
@@ -197,10 +229,32 @@ export function HomeScreen({
         </>
       ) : (
         <>
+          <section className="buyer-hero" aria-label="Royal Grand Market">
+            <div className="buyer-hero-panel">
+              <p className="buyer-hero-brand">{t('hero.brand')}</p>
+              <PageH1 active={!hidden} className="page-title buyer-hero-headline">
+                {t('hero.title')}
+              </PageH1>
+              <p>{t('hero.lead')}</p>
+              <ul className="buyer-hero-points buyer-hero-checks">
+                <li>{t('hero.point1')}</li>
+                <li>{t('hero.point2')}</li>
+                <li>{t('hero.point3')}</li>
+              </ul>
+              <button type="button" className="btn-primary buyer-hero-shop" onClick={onShop}>
+                {t('hero.cta')}
+              </button>
+            </div>
+            <div className="buyer-hero-media buyer-hero-art">
+              <DigitalAssetsArt />
+            </div>
+          </section>
+          {searchField}
+
           {housePosts.length > 0 && (
             <>
               <div className="section-head">
-                <h2>RGM posts</h2>
+                <h3>RGM posts</h3>
               </div>
               <div className="house-feed">
                 {housePosts.map((post) => (
@@ -225,11 +279,19 @@ export function HomeScreen({
           {pinnedShops.length > 0 && (
             <>
               <div className="section-head">
-                <h2>Shops</h2>
+                <h3>Shops</h3>
               </div>
               <div className="result-list">
                 {pinnedShops.map((shop) => (
-                  <button key={shop.id} type="button" className="result" onClick={() => onOpenShop(shop.name)}>
+                  <a
+                    key={shop.id}
+                    className="result"
+                    href={`/shop/${encodeURIComponent(shop.name)}`}
+                    onClick={(event) => {
+                      event.preventDefault()
+                      onOpenShop(shop.name)
+                    }}
+                  >
                     <span>
                       <strong>
                         {shop.name}
@@ -237,7 +299,7 @@ export function HomeScreen({
                       </strong>
                       <span>Seller shop</span>
                     </span>
-                  </button>
+                  </a>
                 ))}
               </div>
             </>
@@ -284,24 +346,29 @@ export function HomeScreen({
 
           {above.length > 0 && (
             <div className="inset">
-              {above.map((banner) => (
-                <BannerCard key={banner.id} banner={banner} onShop={banner.id === freeSellerBanner.id ? onOpenSeller : onShop} />
+              {above.map((banner, index) => (
+                <BannerCard
+                  key={banner.id}
+                  banner={banner}
+                  priority={index === 0}
+                  onShop={onShop}
+                />
               ))}
             </div>
           )}
 
           <div className="section-head">
-            <h2>Five to start</h2>
+            <h2>Free printable planners</h2>
             <button type="button" onClick={onShop}>
               See all
             </button>
           </div>
-
           <div className="h-bleed">
-            {featured.map((item) => (
+            {(planners.length > 0 ? planners : featured).slice(0, 5).map((item, index) => (
               <TemplateCard
                 key={item.id}
                 item={item}
+                priority={index < 2}
                 saved={saved.includes(item.id)}
                 onOpen={() => onOpenTemplate(item.id)}
                 onSave={() => onToggleSave(item.id)}
@@ -309,6 +376,54 @@ export function HomeScreen({
               />
             ))}
           </div>
+
+          {(faceless.length > 0 || featured.length > 0) && (
+            <>
+              <div className="section-head">
+                <h2>Faceless 4K vertical B-roll</h2>
+                <button type="button" onClick={onShop}>
+                  See all
+                </button>
+              </div>
+              <div className="h-bleed">
+                {(faceless.length > 0 ? faceless : featured).slice(0, 5).map((item) => (
+                  <TemplateCard
+                    key={`face-${item.id}`}
+                    item={item}
+                    priority={false}
+                    saved={saved.includes(item.id)}
+                    onOpen={() => onOpenTemplate(item.id)}
+                    onSave={() => onToggleSave(item.id)}
+                    verified={verified.has(item.seller.toLowerCase())}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+
+          {(social.length > 0 || more.length > 0) && (
+            <>
+              <div className="section-head">
+                <h2>Social media templates</h2>
+                <button type="button" onClick={onShop}>
+                  See all
+                </button>
+              </div>
+              <div className="h-bleed">
+                {(social.length > 0 ? social : more).slice(0, 5).map((item) => (
+                  <TemplateCard
+                    key={`social-${item.id}`}
+                    item={item}
+                    priority={false}
+                    saved={saved.includes(item.id)}
+                    onOpen={() => onOpenTemplate(item.id)}
+                    onSave={() => onToggleSave(item.id)}
+                    verified={verified.has(item.seller.toLowerCase())}
+                  />
+                ))}
+              </div>
+            </>
+          )}
 
           {!adsOnTop && restAds.length > 0 && (
             <div className="inset">
@@ -328,24 +443,33 @@ export function HomeScreen({
           {below.length > 0 && (
             <div className="inset end">
               {below.map((banner) => (
-                <BannerCard key={banner.id} banner={banner} compact onShop={banner.id === freeSellerBanner.id ? onOpenSeller : onShop} />
+                <BannerCard
+                  key={banner.id}
+                  banner={banner}
+                  compact
+                  href={banner.id === freeSellerBanner.id ? '/sell' : undefined}
+                  onShop={banner.id === freeSellerBanner.id ? onOpenSeller : onShop}
+                />
               ))}
             </div>
           )}
 
+          <EmailCapture source="home" />
+
           {more.length > 0 && (
             <>
               <div className="section-head">
-                <h2>Templates</h2>
+                <h3>More digital downloads</h3>
                 <button type="button" onClick={onShop}>
                   Browse Buy
                 </button>
               </div>
               <div className="grid home-grid">
-                {pageOf(more, morePage).map((item) => (
+                {pageOf(more, morePage).map((item, index) => (
                   <TemplateCard
                     key={item.id}
                     item={item}
+                    priority={index < 2}
                     saved={saved.includes(item.id)}
                     onOpen={() => onOpenTemplate(item.id)}
                     onSave={() => onToggleSave(item.id)}
@@ -356,6 +480,7 @@ export function HomeScreen({
               <PageBar page={morePage} total={more.length} onPage={setMorePage} />
             </>
           )}
+          <SiteFooter />
         </>
       )}
     </section>
@@ -368,18 +493,27 @@ function TemplateCard({
   verified,
   onOpen,
   onSave,
+  priority = false,
 }: {
   item: { id: string; title: string; seller: string; price: number; image: string; tone: string }
   saved: boolean
   verified: boolean
   onOpen: () => void
   onSave: () => void
+  priority?: boolean
 }) {
   return (
     <article className="tcard" data-listing-id={item.id}>
-      <button type="button" className="tcard-hit" onClick={onOpen}>
-        <div className="tcard-img" style={{ background: item.tone }}>
-          <Photo src={item.image} alt={item.title} />
+      <a
+        className="tcard-hit"
+        href={`/item/${encodeURIComponent(item.id)}`}
+        onClick={(event) => {
+          event.preventDefault()
+          onOpen()
+        }}
+      >
+        <div className="tcard-img" style={{ background: item.tone || undefined }}>
+          <Photo src={item.image} alt={item.title} priority={priority} width={400} height={300} />
           <span className="price-pill">{money(item.price)}</span>
         </div>
         <div className="tcard-meta">
@@ -389,7 +523,7 @@ function TemplateCard({
             <BlueTick on={verified} />
           </span>
         </div>
-      </button>
+      </a>
       <button
         type="button"
         className={`heart ${saved ? 'on' : ''}`}
@@ -474,7 +608,7 @@ function HousePostCard({
           <video src={post.videoUrl} poster={post.imageUrl} controls playsInline preload="metadata" />
         ) : (
           <button type="button" className="house-post-photo" onClick={onPhotoTap} aria-label="Post photo">
-            <Photo src={post.imageUrl} alt="" />
+            <Photo src={post.imageUrl} alt={post.caption?.trim() || 'RGM post'} />
           </button>
         )}
         {pop && (
@@ -541,20 +675,44 @@ function BannerCard({
   banner,
   compact,
   onShop,
+  href,
+  priority = false,
 }: {
   banner: HomeBanner
   compact?: boolean
   onShop: () => void
+  href?: string
+  priority?: boolean
 }) {
-  return (
-    <button type="button" className={`hero ${compact ? 'mid' : ''}`} onClick={onShop}>
-      <Photo src={banner.image} alt="" eager={!compact} />
+  const copy = (
+    <>
+      <Photo
+        src={banner.image}
+        alt={banner.title || 'Royal Grand Market'}
+        variant="hero"
+        width={1200}
+        height={750}
+        priority={priority}
+        eager={priority || !compact}
+      />
       <span className="hero-copy">
         {banner.kicker && <span className="kicker">{banner.kicker}</span>}
-        <h2>{banner.title}</h2>
+        <strong className="hero-title">{banner.title}</strong>
         {banner.text && <p>{banner.text}</p>}
         {banner.cta && <span className="hero-cta">{banner.cta}</span>}
       </span>
+    </>
+  )
+  if (href) {
+    return (
+      <a className={`hero ${compact ? 'mid' : ''}`} href={href}>
+        {copy}
+      </a>
+    )
+  }
+  return (
+    <button type="button" className={`hero ${compact ? 'mid' : ''}`} onClick={onShop}>
+      {copy}
     </button>
   )
 }

@@ -1,6 +1,6 @@
 import { marketForListingCategory, normalizeMarket } from './catalogTaxonomy'
 import { readJson, useLive, writeJson } from './control'
-import { pushDocument, supabase } from './supabaseClient'
+import { ensureSupabase, pushDocument } from './supabaseClient'
 import { banners, listings, scoreReviews, type HomeBanner, type Listing, type LongVideo, type Short, type Template } from './data'
 
 export const shopsKey = 'rgm-shops'
@@ -192,10 +192,12 @@ export type OfficialAsset = {
   category?: string
   subcategory?: string
   tags?: string[]
+  license?: string
 }
 
 export const officialName = 'RGM Official'
-export const officialOwnerEmail = 'shakeelabibi3038@gmail.com'
+/** Public shop contact field — not used for admin authorization. */
+export const officialOwnerEmail = ''
 
 export function isOfficialName(name: string) {
   return name.trim().toLowerCase() === officialName.toLowerCase()
@@ -312,13 +314,13 @@ export function sellerHealth(name: string, orders: { seller: string; refunded: b
 }
 
 export function useGovernance() {
-  const shops = useLive(shopsKey, starterShops)
+  const shops = useLive(shopsKey, starterShops, { idle: true })
   const channels = useLive(channelsKey, starterChannels, { idle: true })
   const videos = useLive(videosKey, starterVideos, { idle: true })
-  const assets = useLive(officialAssetsKey, emptyAssets)
+  const assets = useLive(officialAssetsKey, emptyAssets, { idle: true })
   const films = useLive(officialFilmsKey, emptyFilms, { idle: true })
-  const badges = useLive(badgesKey, emptyBadges)
-  const copyrights = useLive(copyrightKey, emptyCopyright)
+  const badges = useLive(badgesKey, emptyBadges, { idle: true })
+  const copyrights = useLive(copyrightKey, emptyCopyright, { idle: true })
   return {
     shops,
     channels,
@@ -334,8 +336,9 @@ export function useGovernance() {
 }
 
 async function remoteRows<T>(key: string): Promise<T[]> {
-  if (!supabase) return []
-  const { data } = await supabase.from('desk_documents').select('payload').eq('key', key).maybeSingle()
+  const client = await ensureSupabase()
+  if (!client) return []
+  const { data } = await client.from('desk_documents').select('payload').eq('key', key).maybeSingle()
   return Array.isArray(data?.payload) ? (data.payload as T[]) : []
 }
 
@@ -551,7 +554,7 @@ export function officialAssetToSeller(asset: OfficialAsset) {
     fileName: asset.fileName || asset.files || 'Official file',
     fileKey: asset.id,
     fileUrl: asset.fileUrl,
-    license: 'Personal License (Single use)',
+    license: asset.license || 'Personal License (Single use)',
     version: 'v1.0.0',
     formats: [asset.files].filter(Boolean),
     includes: [] as string[],
@@ -595,6 +598,7 @@ export function officialListings(assets: OfficialAsset[]): Listing[] {
       fileUrl: asset.fileUrl,
       subcategory: asset.subcategory,
       delivery: 'instant' as const,
+      license: asset.license || 'Personal License (Single use)',
     }
   })
 }
@@ -649,8 +653,9 @@ function assetFrom(row: unknown, index: number): OfficialAsset | null {
   const fileName = fileLink ? decodeURIComponent(fileLink.split('?')[0].split('/').pop() || '') : ''
   const thumb = String(record.thumbnail_url ?? record.thumbnail ?? '').trim()
   const tags = parseListingTags(String(record.tags ?? ''))
+  const license = String(record.license ?? '').trim()
   return {
-    id: `official-${Date.now()}-${index}-${title.length}`,
+    id: String(record.id ?? `official-${Date.now()}-${index}-${title.length}`),
     title,
     price: Number.isFinite(price) ? price : 0,
     offer,
@@ -659,6 +664,7 @@ function assetFrom(row: unknown, index: number): OfficialAsset | null {
     ...(fileLink ? { fileUrl: fileLink, fileName } : {}),
     ...(/^https:\/\//i.test(thumb) ? { thumbnailUrl: thumb } : {}),
     ...(tags.length > 0 ? { tags } : {}),
+    ...(license ? { license } : {}),
   }
 }
 

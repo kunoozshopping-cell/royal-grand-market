@@ -1,6 +1,9 @@
-import { readJson, writeJson } from './control'
+import { freshLocalIds, readJson, writeJson } from './control'
 import { marketForListingCategory } from './catalogTaxonomy'
 import { toneFor, type Listing, type MarketCategory } from './data'
+import { listingIndexUrls, notifyIndexNow } from './admin/notifyIndexNow'
+import { listingFileKey, listingTwinKey } from './listingTwin'
+import { recordListingRedirects } from './listingRedirects'
 import { deletePublicFile } from './mediaSync'
 import { supabase } from './supabaseClient'
 
@@ -26,6 +29,13 @@ export type SellerFileListing = {
   version: string
   formats: string[]
   includes: string[]
+  /** When set on a free listing, product page can link the paid/Pro twin. */
+  relatedPaidId?: string
+  longDescription?: string
+  useCases?: string[]
+  pages?: number
+  pageSize?: string
+  duration?: string | number
   price: number
   months: number
   views: number
@@ -53,12 +63,17 @@ function shareableListing(item: SellerFileListing): SellerFileListing {
 async function loadListingShelf() {
   const saved = readJson<SellerFileListing[]>(sellerListingsKey, [])
   const local = Array.isArray(saved) ? saved : []
-  let remote: SellerFileListing[] = []
-  if (supabase) {
-    const { data } = await supabase.from('desk_documents').select('payload').eq('key', sellerListingsKey).maybeSingle()
-    if (Array.isArray(data?.payload)) remote = data.payload as SellerFileListing[]
-  }
-  return { local, remote }
+  if (!supabase) return { local, remote: [] as SellerFileListing[], base: local }
+  const { data, error } = await supabase.from('desk_documents').select('payload').eq('key', sellerListingsKey).maybeSingle()
+  // Never rebuild the live shop from this browser's old copy: it can still hold products that were
+  // deleted on the desk, and writing it back would bring them back for every visitor.
+  if (error) throw new Error('Could not read the live shop. Check the connection and try again.')
+  const remote = Array.isArray(data?.payload) ? (data.payload as SellerFileListing[]) : []
+  // Supabase is the truth. Only rows this browser added a moment ago (not saved yet) ride on top.
+  const fresh = freshLocalIds(sellerListingsKey)
+  const remoteIds = new Set(remote.map((row) => row?.id))
+  const pending = local.filter((row) => row?.id && fresh.has(row.id) && !remoteIds.has(row.id))
+  return { local, remote, base: [...pending, ...remote] }
 }
 
 async function writeListingShelf(next: SellerFileListing[]) {
@@ -76,14 +91,33 @@ async function writeListingShelf(next: SellerFileListing[]) {
 
 export async function publishSellerListing(item: SellerFileListing) {
   const shared = shareableListing(item)
-  const { local, remote } = await loadListingShelf()
+  const fileUrl = String(shared.fileUrl || '').trim()
+  if (!/^https:\/\//i.test(fileUrl)) {
+    throw new Error('A public https file URL is required before a listing can get an SEO page.')
+  }
+  const { base } = await loadListingShelf()
+  const twin = listingTwinKey(shared)
+  const fileKey = listingFileKey(shared)
+  const replaced: string[] = []
   const seen = new Set<string>()
-  const next = [shared, ...local.map(shareableListing), ...remote.map(shareableListing)].filter((row) => {
+  // New publish replaces older twins (same seller+title OR same file) so Buy + SEO stay one page.
+  const next = [shared, ...base.map(shareableListing)].filter((row) => {
     if (!row?.id || seen.has(row.id)) return false
+    if (row.id !== shared.id) {
+      const sameTwin = listingTwinKey(row) === twin
+      const sameFile = Boolean(fileKey && listingFileKey(row) === fileKey)
+      if (sameTwin || sameFile) {
+        replaced.push(row.id)
+        return false
+      }
+    }
     seen.add(row.id)
     return true
   })
-  return writeListingShelf(next)
+  if (replaced.length) await recordListingRedirects(replaced, shared.id)
+  const saved = await writeListingShelf(next)
+  notifyIndexNow(listingIndexUrls(shared.id, shared.category || shared.market))
+  return saved
 }
 
 function mediaPathFromUrl(url: string) {
@@ -97,8 +131,8 @@ function mediaPathFromUrl(url: string) {
 export async function removeSellerListing(id: string, sellerName: string) {
   const owner = sellerName.trim().toLowerCase()
   if (!id || !owner) return readJson<SellerFileListing[]>(sellerListingsKey, [])
-  const { local, remote } = await loadListingShelf()
-  const pool = [...local, ...remote].map(shareableListing)
+  const { base } = await loadListingShelf()
+  const pool = base.map(shareableListing)
   const target = pool.find((row) => row?.id === id && row.seller.toLowerCase() === owner)
   if (!target) {
     const seen = new Set<string>()
@@ -128,6 +162,30 @@ export async function removeSellerListing(id: string, sellerName: string) {
   return writeListingShelf(next)
 }
 
+/**
+ * Take a product off Buy for every visitor (admin desk delete).
+ * Also drops same-seller + same-title twins so a re-listed copy cannot stay live.
+ * Pass `match` when the desk asset id may not already sit on the shelf.
+ * Keeps uploaded files in storage so a mistaken delete can be listed again from the desk.
+ */
+export async function unlistSellerListing(id: string, match?: { seller: string; title: string }) {
+  if (!id && !match?.title) return readJson<SellerFileListing[]>(sellerListingsKey, [])
+  const { base } = await loadListingShelf()
+  const target = id ? base.find((row) => row?.id === id) : undefined
+  const twin =
+    (match?.title ? listingTwinKey({ seller: match.seller, title: match.title, id: id || match.title }) : '') ||
+    (target ? listingTwinKey(target) : '')
+  const seen = new Set<string>()
+  const next = base.filter((row) => {
+    if (!row?.id || seen.has(row.id)) return false
+    if (id && row.id === id) return false
+    if (twin && listingTwinKey(row) === twin) return false
+    seen.add(row.id)
+    return true
+  })
+  return writeListingShelf(next)
+}
+
 export function asShopListing(item: SellerFileListing): Listing {
   const gallery = item.thumbs.filter(Boolean).slice(0, 5)
   return {
@@ -153,6 +211,15 @@ export function asShopListing(item: SellerFileListing): Listing {
     delivery: item.delivery || 'instant',
     deliveryDays: item.deliveryDays,
     personalizationPrompt: item.personalizationPrompt,
+    license: item.license || undefined,
+    relatedPaidId: item.relatedPaidId || undefined,
+    longDescription: item.longDescription || undefined,
+    useCases: Array.isArray(item.useCases) ? item.useCases.filter(Boolean).slice(0, 8) : undefined,
+    includes: Array.isArray(item.includes) ? item.includes.filter(Boolean).slice(0, 12) : undefined,
+    formats: Array.isArray(item.formats) ? item.formats.filter(Boolean).slice(0, 8) : undefined,
+    pages: typeof item.pages === 'number' && item.pages > 0 ? item.pages : undefined,
+    pageSize: item.pageSize || undefined,
+    duration: item.duration || undefined,
   }
 }
 

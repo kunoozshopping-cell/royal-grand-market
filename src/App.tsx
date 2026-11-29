@@ -7,7 +7,11 @@ import { removeSharedVideo } from './mediaSync'
 import { duplicateUploadIds } from './watchLog'
 import { loadAccount, sessionKey, accountKey, signedInNow, sessionStale, markActive, type RgmAccount } from './legal'
 import { touchAccountSession } from './security'
-import { supabase } from './supabaseClient'
+import { ensureSupabase } from './supabaseClient'
+
+function remoteSignOut() {
+  void ensureSupabase().then((client) => void client?.auth.signOut())
+}
 import { readUserLibrary, recordLibraryClaim } from './userLibrary'
 import { setListingLike } from './buyerMarket'
 import { countStat, startImpressionWatch } from './templateStats'
@@ -18,7 +22,9 @@ import { ErrorBoundary } from './components/ErrorBoundary'
 import { SupportButton } from './components/SupportButton'
 import { UpdatesButton } from './components/UpdatesButton'
 import { TabBar, type Tab } from './components/TabBar'
+import { LocalePicker } from './components/LocalePicker'
 import { LegalDocument, legalRoute } from './components/LegalDocument'
+import { useBuyerLocale } from './buyerLocale'
 
 const ShopScreen = lazy(() => import('./components/ShopScreen').then((mod) => ({ default: mod.ShopScreen })))
 const ShortsScreen = lazy(() => import('./components/ShortsScreen').then((mod) => ({ default: mod.ShortsScreen })))
@@ -46,6 +52,7 @@ function sharePath() {
 }
 
 export default function App() {
+  const locale = useBuyerLocale()
   const shared = sharePath()
   const [tab, setTab] = useState<Tab>(
     shared?.kind === 'shop' || shared?.kind === 'builder' || shared?.kind === 'item' || shared?.kind === 'category'
@@ -56,9 +63,10 @@ export default function App() {
   )
   const [seen, setSeen] = useState(() => new Set<Tab>([tab]))
   useEffect(() => {
+    // Prefetch Buy after first paint so home does not compete for bandwidth.
     const timer = window.setTimeout(() => {
       void import('./components/ShopScreen')
-    }, 1800)
+    }, 4500)
     return () => window.clearTimeout(timer)
   }, [])
   const [shopVisit, setShopVisit] = useState(0)
@@ -184,7 +192,7 @@ export default function App() {
   useEffect(() => {
     if (!sessionStale()) return
     localStorage.removeItem(sessionKey)
-    void supabase?.auth.signOut()
+    remoteSignOut()
     setAccount(null)
   }, [])
   useEffect(() => {
@@ -197,7 +205,7 @@ export default function App() {
       void touchAccountSession().then((result) => {
         if (!result.idle) return
         localStorage.removeItem(sessionKey)
-        void supabase?.auth.signOut()
+        remoteSignOut()
         setAccount(null)
       })
     }
@@ -322,7 +330,7 @@ export default function App() {
     <div className="stage">
       <aside className="stage-brand">
         <p className="stage-kicker">RGM</p>
-        <h1>Royal Grand Market</h1>
+        <p className="stage-name">Royal Grand Market</p>
         <p className="deck">Templates with a price. Films in two lengths. A seller studio, with promotion beside it.</p>
         <div className="stage-points">
           <span>Home</span>
@@ -333,8 +341,11 @@ export default function App() {
         </div>
       </aside>
 
-      <div className={`phone ${tab === 'shorts' ? 'is-shorts' : ''}`}>
-        <div className="phone-body">
+      <div
+        className={`phone ${tab === 'shorts' ? 'is-shorts' : ''}`}
+        key={`${locale.language}-${locale.currency}`}
+      >
+        <main className="phone-body">
           <ErrorBoundary label="Home">
           <HomeScreen
             hidden={tab !== 'home'}
@@ -478,7 +489,7 @@ export default function App() {
             onLeave={(reason) => {
               localStorage.removeItem(sessionKey)
               if (reason === 'delete') localStorage.removeItem(accountKey)
-              void supabase?.auth.signOut()
+              remoteSignOut()
               setAccount(null)
               setAuthOpen(false)
             }}
@@ -486,7 +497,7 @@ export default function App() {
           </Suspense>
           </ErrorBoundary>
           )}
-        </div>
+        </main>
         {authOpen && (
           <div className="auth-layer">
             <button type="button" className="auth-close" onClick={() => setAuthOpen(false)}>
@@ -517,6 +528,7 @@ export default function App() {
             }}
           />
         <div className="fab-stack">
+          <LocalePicker />
           <UpdatesButton />
           <SupportButton name={account?.name ?? ''} email={account?.email ?? ''} />
         </div>

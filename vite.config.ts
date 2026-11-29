@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { existsSync, renameSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -17,14 +17,39 @@ function studioCloud() {
   }
 }
 
+/**
+ * Serve the SPA shell as /app.html so Vercel can rewrite "/" to api/render-home.
+ * Static dist/index.html would otherwise win over rewrites and skip the SSR homepage.
+ */
+function spaAsAppHtml() {
+  return {
+    name: 'spa-as-app-html',
+    transformIndexHtml(html) {
+      // Defer heavy chunks — only the main module should block first paint.
+      return html
+        .replace(/<link rel="modulepreload"[^>]*href="[^"]*supabase[^"]*"[^>]*>\s*/gi, '')
+        .replace(/<link rel="modulepreload"[^>]*href="[^"]*legal[^"]*"[^>]*>\s*/gi, '')
+        .replace(/<link rel="modulepreload"[^>]*href="[^"]*react[^"]*"[^>]*>\s*/gi, '')
+    },
+    closeBundle() {
+      const from = resolve('dist/index.html')
+      const to = resolve('dist/app.html')
+      if (existsSync(from)) renameSync(from, to)
+    },
+  }
+}
+
+/** Keep in sync with src/admin/deskPath.ts → DESK_HTML */
+const DESK_HTML = 'ops-vx9m2q7p.html'
+
 export default defineConfig({
-  plugins: [react(), studioCloud(), youtubeDownloadPlugin(), sitemapPlugin()],
+  plugins: [react(), studioCloud(), youtubeDownloadPlugin(), sitemapPlugin(), spaAsAppHtml()],
   server: { port: 5173, host: '127.0.0.1' },
   build: {
     rollupOptions: {
       input: {
         main: resolve('index.html'),
-        admin: resolve('admin.html'),
+        admin: resolve(DESK_HTML),
       },
       output: {
         manualChunks(id) {

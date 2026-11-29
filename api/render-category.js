@@ -1,30 +1,34 @@
-import { categoryBody } from '../seo/body.mjs'
+import { categoryBody, notFoundBody } from '../seo/body.mjs'
 import { categoryBySlug } from '../seo/categories.mjs'
 import { CACHE_HTML } from '../seo/config.mjs'
-import { publicListings, readDesk } from '../seo/data.mjs'
-import { categoryHead } from '../seo/head.mjs'
-import { getShell, inject, sendHtml, withNoIndex } from '../seo/shell.mjs'
+import { publicListings } from '../seo/data.mjs'
+import { categoryHead, noIndexHead } from '../seo/head.mjs'
+import { loadShellAndDesk } from '../seo/loadPage.mjs'
+import { inject, sendHtml, sendServiceUnavailable } from '../seo/shell.mjs'
 
 export default async function handler(req, res) {
-  let shell = ''
-  try {
-    shell = await getShell(req)
-  } catch {
-    sendHtml(res, 200, '<!doctype html><html><head><title>RGM</title></head><body><div id="root"></div></body></html>', CACHE_HTML)
-    return
-  }
+  const { shell, desk } = await loadShellAndDesk(req)
 
   const slug = String(req.query?.slug || '')
     .trim()
     .toLowerCase()
   const cat = categoryBySlug(slug)
   if (!cat) {
-    sendHtml(res, 404, withNoIndex(shell), CACHE_HTML)
+    const { html } = inject(shell, {
+      head: noIndexHead(),
+      body: notFoundBody(),
+      status: 404,
+    })
+    sendHtml(res, 404, html, CACHE_HTML)
+    return
+  }
+
+  if (!desk) {
+    sendServiceUnavailable(res, shell, { head: categoryHead(cat, []) })
     return
   }
 
   try {
-    const desk = await readDesk()
     const { items } = publicListings(desk)
     const list = items.filter((item) => item.categorySlug === cat.slug)
     const { html, status } = inject(shell, {
@@ -34,6 +38,6 @@ export default async function handler(req, res) {
     })
     sendHtml(res, status, html, CACHE_HTML)
   } catch {
-    sendHtml(res, 200, shell, CACHE_HTML)
+    sendServiceUnavailable(res, shell, { head: categoryHead(cat, []) })
   }
 }

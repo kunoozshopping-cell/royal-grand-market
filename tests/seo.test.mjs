@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { normalizeMarket } from '../seo/categories.mjs'
-import { publicListings } from '../seo/data.mjs'
+import { publicListings, twinTarget } from '../seo/data.mjs'
 import { productHead, productTitleText } from '../seo/head.mjs'
 import { cleanTitle, esc, seoText, slugify } from '../seo/text.mjs'
 
@@ -25,8 +25,8 @@ test('title length rule keeps product title first', () => {
   const long = 'A'.repeat(80)
   const title = productTitleText({ title: long, free: true, price: 0 })
   assert.ok(title.startsWith('A'))
-  assert.ok(title.length <= 65)
-  assert.ok(title.includes('Free download'))
+  assert.ok(title.length <= 60)
+  assert.match(title, /… \| RGM$/)
 })
 
 test('skips Free download suffix when title already has free', () => {
@@ -36,7 +36,7 @@ test('skips Free download suffix when title already has free', () => {
     price: 0,
   })
   assert.equal(title.includes(' — Free download'), false)
-  assert.match(title, /^Free Complete Monthly Budget Planner/)
+  assert.match(title, /^Free Complete Monthly Budget Planner \| RGM$/)
 })
 
 test('long title cuts at separator before word boundary', () => {
@@ -45,9 +45,10 @@ test('long title cuts at separator before word boundary', () => {
     free: false,
     price: 9,
   })
-  assert.ok(title.length <= 65)
+  assert.ok(title.length <= 60)
   assert.equal(title.includes('4K Vertical B-Roll Asset for Shorts'), false)
   assert.match(title, /Beautiful Faceless Cyberpunk Neon Loop Pack/)
+  assert.match(title, /\| RGM$/)
 })
 
 test('trims dangling separator before Free download suffix', () => {
@@ -57,9 +58,9 @@ test('trims dangling separator before Free download suffix', () => {
     price: 0,
   })
   assert.equal(title.includes('| —'), false)
-  assert.equal(/[|–\-:\,]\s*—\s*Free download/.test(title), false)
-  assert.match(title, /Futuristic Hypercar Wheel & Rim Spin Loop — Free download/)
-  assert.ok(!/[|–\-:\,]\s*$/.test(title.replace(/ — Free download$/, '')))
+  assert.ok(title.length <= 60)
+  assert.match(title, /\| RGM$/)
+  assert.equal(title.includes('Vertical Automotive Motion Background'), false)
 })
 
 test('does not cut inside 9:16 ratio', () => {
@@ -68,9 +69,11 @@ test('does not cut inside 9:16 ratio', () => {
     free: true,
     price: 0,
   })
-  assert.equal(title, 'Magical Floating Island Loop — Free download')
+  assert.ok(title.length <= 60)
+  assert.match(title, /Magical Floating Island Loop/)
   assert.equal(title.includes('9 —'), false)
   assert.equal(title.includes('9:16'), false)
+  assert.match(title, /\| RGM$/)
 })
 
 test('escapes HTML specials', () => {
@@ -206,4 +209,39 @@ test('publicListings shelf rules', () => {
   assert.equal(items[0].id, 'ok-1')
   assert.equal(items[0].price, 2)
   assert.equal(normalizeMarket('Faceless video'), 'Faceless video & B-roll')
+})
+
+test('same title listed twice: first copy stays, second redirects to it', () => {
+  const row = (id, fileUrl = 'https://cdn.example/official/1/planner.pdf') => ({
+    id,
+    title: 'Luxury Budget Planner Template - Editable Printable Finance',
+    seller: 'RGM Official',
+    price: 0,
+    category: 'Planners & trackers',
+    thumbs: ['https://cdn.example/p.jpg'],
+    description: 'Planner',
+    fileUrl,
+  })
+  const desk = {
+    'rgm-official-assets': { payload: [], updatedAt: '' },
+    'rgm-seller-listings': {
+      payload: [
+        row('official-1793971930066-link'),
+        // Same title, new Canva/Drive URL = twin
+        row('official-1793974056508-0-534614', 'https://www.canva.com/design/DAG123/view'),
+        { ...row('official-1793974056999-other', 'https://cdn.example/other.pdf'), title: 'Other Product Pack' },
+      ],
+      updatedAt: '2026-11-06T00:00:00.000Z',
+    },
+    'rgm-shops': { payload: [], updatedAt: '' },
+    'rgm-catalog': { payload: {}, updatedAt: '' },
+    'rgm-seller-holds': { payload: [], updatedAt: '' },
+    'rgm-copyright': { payload: [], updatedAt: '' },
+  }
+  const { items, twins } = publicListings(desk)
+  const ids = items.map((item) => item.id).sort()
+  assert.deepEqual(ids, ['official-1793971930066-link', 'official-1793974056999-other'])
+  assert.equal(twinTarget(twins, items, 'official-1793974056508-0-534614'), 'official-1793971930066-link')
+  assert.equal(twinTarget(twins, items, 'official-1793971930066-link'), '')
+  assert.equal(twinTarget(twins, items, '../x'), '')
 })

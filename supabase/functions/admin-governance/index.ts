@@ -16,12 +16,18 @@ Deno.serve(async (request) => {
   const user = (await who.json()) as { id?: string }
   if (!user.id) return Response.json({ ok: false, reason: 'Sign in required.' }, { status: 401 })
 
-  const member = await fetch(`${url}/rest/v1/admin_users?user_id=eq.${user.id}&select=user_id`, {
+  const member = await fetch(`${url}/rest/v1/admins?user_id=eq.${user.id}&select=user_id`, {
     headers: { Authorization: `Bearer ${service}`, apikey: service },
   })
   const rows = (await member.json()) as { user_id?: string }[]
   if (!member.ok || !Array.isArray(rows) || rows.length === 0) {
-    return Response.json({ ok: false, reason: 'This account is not an RGM admin.' }, { status: 403 })
+    const legacy = await fetch(`${url}/rest/v1/admin_users?user_id=eq.${user.id}&select=user_id`, {
+      headers: { Authorization: `Bearer ${service}`, apikey: service },
+    })
+    const legacyRows = (await legacy.json()) as { user_id?: string }[]
+    if (!legacy.ok || !Array.isArray(legacyRows) || legacyRows.length === 0) {
+      return Response.json({ ok: false, reason: 'This account is not an RGM admin.' }, { status: 403 })
+    }
   }
 
   const body = (await request.json()) as {

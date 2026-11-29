@@ -7,7 +7,7 @@ import { downloadFilm } from '../filmStore'
 import { recordWatch, useWatchLog, viewsFor } from '../watchLog'
 import { liveOfficialLong, useGovernance } from '../governance'
 import { FilmClip, OfficialMark, RgmBadge } from './FilmClip'
-import { BlueTick, Icon, Photo } from './ui'
+import { BlueTick, Icon, PageH1, Photo } from './ui'
 import { sitePath } from '../siteUrl'
 
 type Size = 'small' | 'normal' | 'large'
@@ -149,7 +149,9 @@ export function LongScreen({
               </div>
             ) : (
               <>
-                <h1 className="page-title">Long videos</h1>
+                <PageH1 active={!hidden} className="page-title">
+                  Long videos
+                </PageH1>
                 <button type="button" className="icon-btn" aria-label="Search" onClick={() => setSearchOpen(true)}>
                   <Icon name="search" size={18} />
                 </button>
@@ -341,7 +343,7 @@ function Watch({
         ))}
       </div>
       <div className="watch-body">
-        <h1>{video.title}</h1>
+        <PageH1 active={active}>{video.title}</PageH1>
         <p className="view-line">
           <strong>{video.views}</strong>
           <span>{video.when}</span>

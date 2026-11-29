@@ -1,34 +1,51 @@
 import { productBody, productMissingBody } from '../seo/body.mjs'
 import { CACHE_HTML } from '../seo/config.mjs'
-import { findItem, publicListings, readDesk, relatedItems } from '../seo/data.mjs'
-import { productHead } from '../seo/head.mjs'
-import { getShell, inject, sendHtml, withNoIndex } from '../seo/shell.mjs'
+import { findItem, listingRedirectTarget, publicListings, relatedItems, twinTarget } from '../seo/data.mjs'
+import { noIndexHead, productHead } from '../seo/head.mjs'
+import { loadShellAndDesk } from '../seo/loadPage.mjs'
+import { inject, sendHtml, sendServiceUnavailable } from '../seo/shell.mjs'
 import { safeId } from '../seo/text.mjs'
 
 export default async function handler(req, res) {
-  let shell = ''
-  try {
-    shell = await getShell(req)
-  } catch {
-    sendHtml(res, 200, '<!doctype html><html><head><title>RGM</title></head><body><div id="root"></div></body></html>', CACHE_HTML)
-    return
-  }
+  const { shell, desk } = await loadShellAndDesk(req)
 
   const id = safeId(req.query?.id)
   if (!id) {
-    sendHtml(res, 404, withNoIndex(shell, productMissingBody()), CACHE_HTML)
+    const { html } = inject(shell, {
+      head: noIndexHead(),
+      body: productMissingBody(),
+      status: 404,
+    })
+    sendHtml(res, 404, html, CACHE_HTML)
+    return
+  }
+
+  if (!desk) {
+    sendServiceUnavailable(res, shell, { head: noIndexHead() })
     return
   }
 
   try {
-    const desk = await readDesk()
-    const { items } = publicListings(desk)
+    const { items, twins } = publicListings(desk)
     const item = findItem(items, id)
     if (!item) {
-      sendHtml(res, 404, withNoIndex(shell, productMissingBody()), CACHE_HTML)
+      const target = twinTarget(twins, items, id) || listingRedirectTarget(desk, items, id)
+      if (target) {
+        res.statusCode = 301
+        res.setHeader('Location', `/item/${encodeURIComponent(target)}`)
+        res.setHeader('Cache-Control', CACHE_HTML)
+        res.end()
+        return
+      }
+      const { html } = inject(shell, {
+        head: noIndexHead(),
+        body: productMissingBody(),
+        status: 404,
+      })
+      sendHtml(res, 404, html, CACHE_HTML)
       return
     }
-    const related = relatedItems(items, item, 8)
+    const related = relatedItems(items, item, 3)
     const { html, status } = inject(shell, {
       head: productHead(item),
       body: productBody(item, related),
@@ -36,6 +53,6 @@ export default async function handler(req, res) {
     })
     sendHtml(res, status, html, CACHE_HTML)
   } catch {
-    sendHtml(res, 200, shell, CACHE_HTML)
+    sendServiceUnavailable(res, shell, { head: noIndexHead() })
   }
 }

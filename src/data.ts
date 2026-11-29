@@ -128,7 +128,7 @@ export const channelFilms: StudioFilm[] = []
 export const categories = ['All', 'Wedding', 'Brand', 'Social', 'Print', 'Resume'] as const
 
 const photo = (id: string, w: number, h: number) =>
-  `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w}&h=${h}&q=80`
+  `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w}&h=${h}&q=70&fm=webp`
 
 export const templates: Template[] = []
 
@@ -199,6 +199,17 @@ export type Listing = {
   delivery?: 'instant' | 'custom'
   deliveryDays?: string
   personalizationPrompt?: string
+  /** Listing license label from seller/official desk when present. */
+  license?: string
+  /** Optional id of a paid/Pro listing to upsell from a free file. */
+  relatedPaidId?: string
+  longDescription?: string
+  useCases?: string[]
+  includes?: string[]
+  formats?: string[]
+  pages?: number
+  pageSize?: string
+  duration?: string | number
 }
 
 export type RedeemKind = 'free' | 'shop' | 'brand'
@@ -239,11 +250,13 @@ export const shorts: Short[] = []
 export const subscribers: { name: string; when: string }[] = []
 
 export const banners = {
-  home: photo('photo-1529333166437-7750a6dd5a70', 1400, 900),
-  shop: photo('photo-1490481651871-ab68de25d43d', 1400, 800),
-  cover: photo('photo-1500530855697-b586d89ba3ee', 1400, 800),
-  room: photo('photo-1618221195710-dd6b41faaea6', 1400, 900),
-  table: photo('photo-1414235077428-338989a2e8c0', 1400, 900),
+  // Hero LCP target: ≤1200px WebP (~90 KB). Keep aspect ~16:10 for home hero.
+  home: photo('photo-1529333166437-7750a6dd5a70', 1200, 750),
+  // Digital creative workspace (tablet / design) — not fashion/clothes.
+  shop: photo('photo-1581291518633-83b4ebd1d83e', 1200, 686),
+  cover: photo('photo-1561070791-2526d30994b5', 1200, 686),
+  room: photo('photo-1618221195710-dd6b41faaea6', 1200, 750),
+  table: photo('photo-1484480974693-6ca0a78fb36b', 1200, 750),
 }
 
 export type BannerPlace = 'above' | 'below'
@@ -265,29 +278,23 @@ export const bannerLibrary = [
   { label: 'Evening', image: banners.home },
   { label: 'Room', image: banners.room },
   { label: 'Table', image: banners.table },
-  { label: 'Cloth', image: banners.shop },
+  { label: 'Digital', image: banners.shop },
 ]
 
 export const freeSellerBanner: HomeBanner = {
   id: 'rgm-free-50',
-  place: 'above',
-  kicker: 'RGM',
+  place: 'below',
+  kicker: 'Sell on RGM',
   title: '50 seller accounts are free',
-  text: 'Open a seller account on RGM. The first 50 are free.',
-  cta: 'Open a shop',
-  image: banners.home,
+  text: 'List digital files for buyers worldwide. The first 50 shops are free — details on Sell on RGM.',
+  cta: 'Sell on RGM',
+  image: banners.shop,
   live: true,
 }
 
 export const starterBanners: HomeBanner[] = [freeSellerBanner]
 
-export function money(n: number) {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 0,
-  }).format(n)
-}
+export { formatMoney as money } from './buyerLocale'
 
 export function compact(n: number) {
   if (n >= 1000) {

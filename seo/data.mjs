@@ -8,6 +8,7 @@ const DESK_KEYS = [
   'rgm-catalog',
   'rgm-seller-holds',
   'rgm-copyright',
+  'rgm-listing-redirects',
 ]
 
 const SAMPLE_IDS = new Set([
@@ -108,6 +109,17 @@ function listingImages(raw) {
     out.push(https)
     if (out.length >= 5) break
   }
+  // Prefer optimized WebP covers (unique timestamp paths) for og:image + Product image.
+  out.sort((a, b) => {
+    const score = (url) => {
+      let n = 0
+      if (/\.webp(\?|$)/i.test(url)) n += 2
+      if (/\/thumbnails\//i.test(url) || /\/covers\//i.test(url)) n += 1
+      if (/rgm-media/i.test(url)) n += 1
+      return n
+    }
+    return score(b) - score(a)
+  })
   return out
 }
 
@@ -155,17 +167,48 @@ export function publicListings(desk) {
 
   const items = []
   const seen = new Set()
+  /** Same rule as Buy (listingTwin.ts): seller | title — one product once. */
+  const twinSeen = new Map()
+  /** Same deliverable file basename — one SEO page even across sellers. */
+  const fileSeen = new Map()
+  /** id of a hidden duplicate -> id of the copy buyers actually see */
+  const twins = new Map()
+
+  function fileBase(url) {
+    const raw = String(url || '').trim()
+    if (!raw) return ''
+    try {
+      const path = new URL(raw).pathname
+      const base = path.split('/').filter(Boolean).pop() || ''
+      return decodeURIComponent(base).toLowerCase()
+    } catch {
+      const base = raw.split('?')[0].split('#')[0].split('/').filter(Boolean).pop() || ''
+      return decodeURIComponent(base).toLowerCase()
+    }
+  }
 
   function push(raw) {
     const id = safeId(raw.id)
-    if (!id || sampleId(id) || seen.has(id) || blockedIds.has(id)) return
-    if (catalog[id]?.hidden) return
+    if (!id || sampleId(id) || seen.has(id)) return
     const seller = String(raw.seller || '').trim()
     if (!seller) return
     const sellerKey = seller.toLowerCase()
-    if (holds.has(sellerKey) || closedSellers.has(sellerKey)) return
     if (!approved.has(sellerKey)) return
     const fileUrl = typeof raw.fileUrl === 'string' ? raw.fileUrl.trim() : ''
+    const twinTitle = String(raw.title || '').toLowerCase().replace(/\s+/g, ' ').trim()
+    const twinKey = twinTitle ? `${sellerKey}|${twinTitle}` : `${sellerKey}|${id}`
+    const fileKey = fileBase(fileUrl)
+    const keeper = twinSeen.get(twinKey) || (fileKey ? fileSeen.get(fileKey) : '')
+    if (keeper) {
+      twins.set(id, keeper)
+      return
+    }
+    twinSeen.set(twinKey, id)
+    if (fileKey) fileSeen.set(fileKey, id)
+    seen.add(id)
+    if (blockedIds.has(id)) return
+    if (catalog[id]?.hidden) return
+    if (holds.has(sellerKey) || closedSellers.has(sellerKey)) return
     if (!fileUrl) return
 
     let price = Number(raw.price)
@@ -179,8 +222,25 @@ export function publicListings(desk) {
     const demoUrl = httpsOnly(raw.demoUrl || raw.demo || raw.previewVideo)
     const title = cleanTitle(raw.title) || 'Product'
     const createdAt = parseCreatedAt(id, updatedAt)
+    const formats = []
+    if (Array.isArray(raw.formats)) {
+      for (const part of raw.formats) {
+        const label = String(part || '').trim()
+        if (label && formats.length < 8) formats.push(label)
+      }
+    } else if (typeof raw.files === 'string' && raw.files.trim()) {
+      for (const part of raw.files.split(/[,/|]+/)) {
+        const label = part.trim()
+        if (label && formats.length < 8) formats.push(label)
+      }
+    } else if (typeof raw.fileName === 'string' && raw.fileName.includes('.')) {
+      const ext = raw.fileName.split('.').pop()
+      if (ext) formats.push(ext.toUpperCase())
+    }
+    const pagesRaw = Number(raw.pages)
+    const pages = Number.isFinite(pagesRaw) && pagesRaw > 0 ? Math.floor(pagesRaw) : null
+    const pageSize = String(raw.pageSize || raw.paperSize || '').trim()
 
-    seen.add(id)
     items.push({
       id,
       title,
@@ -195,6 +255,24 @@ export function publicListings(desk) {
       images,
       demoUrl,
       isVideo: category === 'Faceless video & B-roll',
+      formats,
+      pages,
+      pageSize,
+      license: String(raw.license || '').trim(),
+      longDescription: seoText(raw.longDescription || ''),
+      useCases: Array.isArray(raw.useCases)
+        ? raw.useCases.map((row) => String(row || '').trim()).filter(Boolean).slice(0, 8)
+        : String(raw.useCases || '')
+            .split(/\n+/)
+            .map((row) => row.trim())
+            .filter(Boolean)
+            .slice(0, 8),
+      includes: Array.isArray(raw.includes)
+        ? raw.includes.map((row) => String(row || '').trim()).filter(Boolean).slice(0, 12)
+        : [],
+      delivery: raw.delivery === 'custom' ? 'custom' : 'instant',
+      deliveryDays: String(raw.deliveryDays || '').trim(),
+      duration: raw.duration || raw.videoDuration || '',
       createdAt,
       updatedAt,
     })
@@ -212,10 +290,20 @@ export function publicListings(desk) {
       tags: asset.tags,
       description: asset.blurb,
       blurb: asset.blurb,
+      longDescription: asset.longDescription,
+      useCases: asset.useCases,
+      includes: asset.includes,
       thumbs: asset.thumbs,
       thumbnailUrl: asset.thumbnailUrl,
       demoUrl: asset.demoUrl,
       fileUrl: asset.fileUrl,
+      files: asset.files,
+      fileName: asset.fileName,
+      formats: asset.formats,
+      pages: asset.pages,
+      pageSize: asset.pageSize || asset.paperSize,
+      license: asset.license || 'Personal License (Single use)',
+      duration: asset.duration,
     })
   }
 
@@ -232,14 +320,26 @@ export function publicListings(desk) {
       tags: item.tags,
       description: item.description,
       blurb: item.description,
+      longDescription: item.longDescription,
+      useCases: item.useCases,
+      includes: item.includes,
       thumbs: item.thumbs,
       demo: item.demo,
       fileUrl: item.fileUrl,
+      files: item.files,
+      fileName: item.fileName,
+      formats: item.formats,
+      pages: item.pages,
+      pageSize: item.pageSize || item.paperSize,
+      license: item.license,
+      delivery: item.delivery,
+      deliveryDays: item.deliveryDays,
+      duration: item.duration,
     })
   }
 
   items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-  return { items, updatedAt }
+  return { items, updatedAt, twins }
 }
 
 /** Approved shops that can appear on /shop/:slug (name is the slug, URL-encoded). */
@@ -252,14 +352,16 @@ export function shopsPublic(desk, items = null) {
     counts.set(key, (counts.get(key) || 0) + 1)
   }
 
-  return shops
+  // Include every approved shop that has ≥1 public listing (including RGM Official).
+  // Previously RGM Official was excluded, which left sitemap-shops.xml empty when
+  // only the house shop had live files.
+  const rows = shops
     .filter(
       (shop) =>
         shop &&
         shop.status === 'approved' &&
         typeof shop.name === 'string' &&
         shop.name.trim() &&
-        shop.name.trim().toLowerCase() !== 'rgm official' &&
         (counts.get(shop.name.trim().toLowerCase()) || 0) > 0,
     )
     .map((shop) => {
@@ -273,12 +375,54 @@ export function shopsPublic(desk, items = null) {
         count: counts.get(name.toLowerCase()) || 0,
       }
     })
+
+  // Ensure the house shop appears when it has listings even if desk shops row is missing.
+  const hasOfficial = rows.some((row) => row.name.toLowerCase() === 'rgm official')
+  const officialCount = counts.get('rgm official') || 0
+  if (!hasOfficial && officialCount > 0) {
+    rows.unshift({
+      id: 'rgm-official',
+      name: 'RGM Official',
+      slug: 'RGM Official',
+      owner: 'RGM Official',
+      verified: true,
+      count: officialCount,
+    })
+  }
+  return rows
 }
 
 export function relatedItems(items, item, limit = 8) {
   return items
     .filter((row) => row.id !== item.id && row.categorySlug === item.categorySlug)
     .slice(0, limit)
+}
+
+/** For a hidden duplicate id, the id of the visible copy (or ''). */
+export function twinTarget(twins, items, id) {
+  const key = safeId(id)
+  if (!key || !twins || typeof twins.get !== 'function') return ''
+  const target = twins.get(key)
+  return target && items.some((row) => row.id === target) ? target : ''
+}
+
+/**
+ * Persistent SEO redirects when a twin was replaced and the old id left the shelf.
+ * Desk payload: { [oldId]: keeperId }
+ */
+export function listingRedirectTarget(desk, items, id) {
+  const key = safeId(id)
+  if (!key) return ''
+  const raw = desk?.['rgm-listing-redirects']?.payload
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return ''
+  let hop = safeId(raw[key])
+  const seen = new Set([key])
+  while (hop && !seen.has(hop)) {
+    seen.add(hop)
+    if (items.some((row) => row.id === hop)) return hop
+    hop = safeId(raw[hop])
+  }
+  return hop && items.some((row) => row.id === hop) ? hop : ''
 }
 
 export function findItem(items, id) {

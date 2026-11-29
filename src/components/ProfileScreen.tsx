@@ -36,7 +36,9 @@ import { claimSellerSeat, freeSellerLimit, readSellerSeats, reserveShopName } fr
 import { useSellerMail } from '../sellerMail'
 import { attachBuyerFile, postBuyerMessage, threadIdFor, useBuyerChat, type BuyerMessage } from '../buyerChat'
 import { useWatchLog, viewsFor } from '../watchLog'
-import { publicVideosKey, publishSharedVideo, uploadPublicFile, type SharedVideo } from '../mediaSync'
+import { ensureSupabase } from '../supabaseClient'
+import { publicVideosKey, publishSharedVideo, uploadPrivateFile, uploadPublicFile, type SharedVideo } from '../mediaSync'
+import { uploadOptimizedThumbnail } from '../imageOptimize'
 import { saveFilmFile } from '../filmStore'
 import {
   catalogGroups,
@@ -61,7 +63,7 @@ import {
 } from '../sellerFiles'
 import { countStat } from '../templateStats'
 import { RgmBadge } from './FilmClip'
-import { BlueTick, Icon, Overlay, Photo, Sheet, Stars } from './ui'
+import { BlueTick, Icon, Overlay, PageH1, Photo, Sheet, Stars } from './ui'
 
 type Panel = 'main' | 'settings' | 'edit' | 'analytics' | 'account' | 'shop' | 'list' | 'short' | 'purchases' | 'buyer' | 'brand' | 'studio' | 'videos' | 'deals' | 'affiliate'
 
@@ -535,7 +537,9 @@ export function ProfileScreen({
     return (
       <section className="screen" hidden={hidden}>
         <header className="topbar">
-          <h1 className="page-title">Profile</h1>
+          <PageH1 active={!hidden} className="page-title">
+            Profile
+          </PageH1>
         </header>
         <div className="detail-body">
           <h2 className="subhead">Signed out</h2>
@@ -577,10 +581,10 @@ export function ProfileScreen({
               </button>
             </div>
             <div>
-              <h1>
+              <PageH1 active={!hidden}>
                 {name}
                 <BlueTick on={ticked} />
-              </h1>
+              </PageH1>
               <p>@{handle}</p>
               <p className="channel-url">{channelUrl}</p>
               <button
@@ -664,7 +668,7 @@ export function ProfileScreen({
           <div className="menu">
             <button type="button" className="menu-row" onClick={() => setPanel('settings')}>
               <strong>Account settings</strong>
-              <span>Purchases, channel, shop, and policies</span>
+              <span>Privacy, terms, purchases, and shop</span>
             </button>
           </div>
 
@@ -773,8 +777,8 @@ export function ProfileScreen({
               <span>{prefs.country}</span>
             </button>
             <button type="button" className="menu-row" onClick={() => setPolicy('privacy')}>
-              <strong>Privacy policy</strong>
-              <span>What RGM keeps on this device</span>
+              <strong>Privacy</strong>
+              <span>Privacy policy — what RGM keeps on this device</span>
             </button>
             <button type="button" className="menu-row" onClick={() => setPolicy('terms')}>
               <strong>Policy</strong>
@@ -977,15 +981,26 @@ export function ProfileScreen({
                   ? item.fileUrl
                   : isBrief
                     ? ''
-                    : await uploadPublicFile(`files/${item.id}/${file.name}`, file, file.type || 'application/octet-stream')
-              let thumbs = item.thumbs.filter((src) => src.startsWith('http'))
-              const coverSrc = item.thumbs[0]
-              if (coverSrc?.startsWith('data:')) {
-                const blob = await fetch(coverSrc).then((response) => response.blob())
-                const cover = await uploadPublicFile(`covers/${item.id}.jpg`, blob, blob.type || 'image/jpeg')
-                if (cover) thumbs = [cover, ...thumbs.filter((src) => src !== cover)]
-              } else if (coverSrc) {
-                thumbs = [coverSrc, ...thumbs.filter((src) => src !== coverSrc)]
+                    : await (async () => {
+                        const client = await ensureSupabase()
+                        const uid = client ? (await client.auth.getSession()).data.session?.user?.id : ''
+                        if (!uid) return ''
+                        return uploadPrivateFile(
+                          `${uid}/files/${item.id}/${file.name}`,
+                          file,
+                          file.type || 'application/octet-stream',
+                        )
+                      })()
+              const thumbs: string[] = []
+              for (const [index, src] of item.thumbs.slice(0, 5).entries()) {
+                if (src.startsWith('http')) {
+                  thumbs.push(src)
+                  continue
+                }
+                if (!src.startsWith('data:')) continue
+                const blob = await fetch(src).then((response) => response.blob())
+                const uploaded = await uploadOptimizedThumbnail(`thumbnails/${item.id}/photo-${index + 1}`, blob)
+                if (uploaded) thumbs.push(uploaded)
               }
               let demoUrl = item.demo
               if (demoUrl.startsWith('data:')) {
@@ -1009,23 +1024,30 @@ export function ProfileScreen({
                 onToast('System copyright flag. This file matches a removed copyright file, so it was not listed.')
                 return
               }
+              if (!String(shared.fileUrl || '').startsWith('https://')) {
+                onToast('Wait until the file finishes uploading. Every public listing needs a live file URL for its SEO page.')
+                return
+              }
               setShelf(await publishSellerListing(shared))
               setPanel('shop')
               onToast(
                 scan.signal === 'duplicate'
-                  ? 'Listed, but the system flagged a matching file fingerprint for admin review.'
+                  ? 'Listed on one SEO page. Matching older copies were replaced so duplicates stay off Buy.'
                   : item.delivery === 'custom'
                     ? 'Custom service listed. Buyers add personalization on the product page.'
                     : !demoUrl
-                      ? 'Listed, but the demo video did not reach storage yet. Buyers still see the 5 photos.'
+                      ? 'Listed with SEO page. Demo video is still uploading — buyers still see the photos.'
                       : item.price === 0
-                        ? shared.fileUrl
-                          ? 'Free template listed. Buyers download it after the redeem code.'
-                          : 'Free template saved on this device. Other buyers can download it after the file reaches storage.'
-                        : 'Listing saved. Buyers can purchase it after the wallet is connected.',
+                        ? 'Free template listed with SEO page. Buyers download it after the redeem code.'
+                        : 'Listing saved with SEO page. Buyers can purchase it after the wallet is connected.',
               )
-            } catch {
-              onToast('The file could not be saved on this device.')
+            } catch (error) {
+              const message = error instanceof Error ? error.message : ''
+              onToast(
+                message.includes('https file URL')
+                  ? 'Wait until the file finishes uploading. Every public listing needs a live file URL for its SEO page.'
+                  : 'The listing could not be published. Check the connection and try again.',
+              )
             }
           }}
         />
@@ -2507,13 +2529,13 @@ function ShopPanel({
               ) : null}
               <label className="field">
                 <span>Shop link</span>
-                <input value={sitePath(`/shop/${slug(shop.name)}`)} readOnly />
+                <input value={sitePath(`/shop/${encodeURIComponent(shop.name)}`)} readOnly />
               </label>
               <button
                 type="button"
                 className="btn-line btn-block"
                 onClick={() => {
-                  void navigator.clipboard.writeText(sitePath(`/shop/${slug(shop.name)}`))
+                  void navigator.clipboard.writeText(sitePath(`/shop/${encodeURIComponent(shop.name)}`))
                   onToast('Shop link copied')
                 }}
               >
@@ -2757,6 +2779,11 @@ function ListTemplate({
   const [version, setVersion] = useState('v1.0.0')
   const [formats, setFormats] = useState<string[]>(['PNG'])
   const [includes, setIncludes] = useState<string[]>([])
+  const [relatedPaidId, setRelatedPaidId] = useState('')
+  const [longDescription, setLongDescription] = useState('')
+  const [useCases, setUseCases] = useState('')
+  const [pages, setPages] = useState('')
+  const [pageSize, setPageSize] = useState('')
   const [thumbs, setThumbs] = useState<string[]>([])
   const [cover, setCover] = useState(0)
   const [demo, setDemo] = useState('')
@@ -2908,6 +2935,15 @@ function ListTemplate({
               version: version.trim(),
               formats,
               includes,
+              relatedPaidId: relatedPaidId.trim() || undefined,
+              longDescription: longDescription.trim() || undefined,
+              useCases: useCases
+                .split(/\n+/)
+                .map((row) => row.trim())
+                .filter(Boolean)
+                .slice(0, 8),
+              pages: Number(pages) > 0 ? Math.floor(Number(pages)) : undefined,
+              pageSize: pageSize.trim() || undefined,
               price: Math.round(amount),
               months: 0,
               views: 0,
@@ -3064,6 +3100,40 @@ function ListTemplate({
                 </option>
               ))}
             </select>
+          </label>
+          <label className="field">
+            <span>Related paid / Pro listing id (optional)</span>
+            <input
+              value={relatedPaidId}
+              onChange={(event) => setRelatedPaidId(event.target.value)}
+              placeholder="Only for free files — paste the paid listing id"
+            />
+          </label>
+          <label className="field">
+            <span>Long description (optional)</span>
+            <textarea
+              value={longDescription}
+              rows={4}
+              onChange={(event) => setLongDescription(event.target.value)}
+              placeholder="Extra detail for the product page. Leave blank if the short description is enough."
+            />
+          </label>
+          <label className="field">
+            <span>How to use / use cases (optional, one per line)</span>
+            <textarea
+              value={useCases}
+              rows={3}
+              onChange={(event) => setUseCases(event.target.value)}
+              placeholder="Print at A4&#10;Duplicate a page before editing"
+            />
+          </label>
+          <label className="field">
+            <span>Pages (optional)</span>
+            <input value={pages} onChange={(event) => setPages(event.target.value)} inputMode="numeric" placeholder="12" />
+          </label>
+          <label className="field">
+            <span>Page size (optional)</span>
+            <input value={pageSize} onChange={(event) => setPageSize(event.target.value)} placeholder="A4" />
           </label>
           <label className="field">
             <span>Version</span>
@@ -3547,7 +3617,7 @@ function ShopHead({ onBack, onList, onShort }: { onBack: () => void; onList: () 
         <button type="button" className="icon-btn" aria-label="Back" onClick={onBack}>
           <Icon name="back" size={18} />
         </button>
-        <h1 className="page-title">Your shop</h1>
+        <p className="page-title">Your shop</p>
       </div>
       <div className="shop-actions">
         <button type="button" className="btn-primary" onClick={onList}>
@@ -3615,7 +3685,7 @@ function PanelHead({ title, onBack }: { title: string; onBack: () => void }) {
       <button type="button" className="icon-btn" aria-label="Back" onClick={onBack}>
         <Icon name="back" size={18} />
       </button>
-      <h1 className="page-title">{title}</h1>
+      <p className="page-title">{title}</p>
     </header>
   )
 }

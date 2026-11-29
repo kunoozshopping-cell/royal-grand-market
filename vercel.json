@@ -5,7 +5,86 @@
       "schedule": "0 3 * * *"
     }
   ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=()"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=63072000; includeSubDomains; preload"
+        },
+        {
+          "key": "Content-Security-Policy-Report-Only",
+          "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://www.paypal.com https://www.paypalobjects.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; media-src 'self' blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://images.unsplash.com https://www.paypal.com https://www.sandbox.paypal.com https://get.geojs.io https://ipwho.is; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://www.paypal.com; worker-src 'self' blob:; upgrade-insecure-requests"
+        }
+      ]
+    },
+    {
+      "source": "/ops-vx9m2q7p.html",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/app.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.royalgrandmarket.com"
+        }
+      ],
+      "destination": "https://royalgrandmarket.com/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/sitemap-index.xml",
+      "statusCode": 301
+    }
+  ],
   "rewrites": [
+    {
+      "source": "/api/owner-agent",
+      "destination": "/api/indexnow?owner=1"
+    },
+    {
+      "source": "/",
+      "destination": "/api/render-home"
+    },
     {
       "source": "/item/:id",
       "destination": "/api/render-item?id=:id"
@@ -39,12 +118,60 @@
       "destination": "/api/sitemap-videos"
     },
     {
-      "source": "/:key((?!robots$)[A-Za-z0-9_-]{8,}).txt",
+      "source": "/:key((?!robots$|llms$)[A-Za-z0-9_-]{8,}).txt",
       "destination": "/api/indexnow-key?key=:key"
     },
     {
-      "source": "/((?!studio/|admin\\.html$|google[^/]+\\.html$|free-[^/]+\\.html$|sitemap\\.xml$|sitemap-index\\.xml$|sitemap-products\\.xml$|sitemap-categories\\.xml$|sitemap-shops\\.xml$|sitemap-videos\\.xml$|robots\\.txt$|favicon\\.ico$|favicon\\.svg$|favicon-.*\\.png$|apple-touch-icon\\.png$|og-default\\.png$).*)",
-      "destination": "/index.html"
+      "source": "/builder",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/about",
+      "destination": "/api/render-404?slug=about"
+    },
+    {
+      "source": "/contact",
+      "destination": "/api/render-404?slug=contact"
+    },
+    {
+      "source": "/license",
+      "destination": "/api/render-404?slug=license"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/api/render-404?slug=privacy"
+    },
+    {
+      "source": "/terms",
+      "destination": "/api/render-404?slug=terms"
+    },
+    {
+      "source": "/refund",
+      "destination": "/api/render-404?slug=refund"
+    },
+    {
+      "source": "/sell",
+      "destination": "/api/render-404?slug=sell"
+    },
+    {
+      "source": "/@:handle",
+      "destination": "/app.html"
+    },
+    {
+      "source": "/admin",
+      "destination": "/api/render-404"
+    },
+    {
+      "source": "/admin.html",
+      "destination": "/api/render-404"
+    },
+    {
+      "source": "/rgm-desk-k7m2x9.html",
+      "destination": "/api/render-404"
+    },
+    {
+      "source": "/((?!assets/|studio/|ops-vx9m2q7p\\.html$|app\\.html$|google[^/]+\\.html$|free-[^/]+\\.html$|sitemap\\.xml$|sitemap-index\\.xml$|sitemap-products\\.xml$|sitemap-categories\\.xml$|sitemap-shops\\.xml$|sitemap-videos\\.xml$|sitemap-pages\\.xml$|robots\\.txt$|llms\\.txt$|favicon\\.ico$|favicon\\.svg$|favicon-.*\\.png$|apple-touch-icon\\.png$|og-default\\.png$).*)",
+      "destination": "/api/render-404"
     }
   ]
 }

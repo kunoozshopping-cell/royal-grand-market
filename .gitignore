@@ -1,14 +1,47 @@
-node_modules
-dist
+# Dependencies
+node_modules/
+
+# Build / output
+dist/
+build/
+.next/
+.turbo/
+coverage/
+*.tsbuildinfo
+
+# Env & secrets (keep .env.example only)
+.env
+.env.*
+!.env.example
+.env.vercel.preview
+.env.vercel.prod
+*.pem
+*.p12
+id_rsa
+id_rsa.pub
+*.keystore
+credentials.json
+service-account*.json
+**/cloud-config.json
+
+# Local / tooling
 *.local
 .vercel
-public/studio/cloud-config.json
+.cursor/
+supabase/.temp/
 scripts/.bin
+
+# Scratch / audit / redesign dumps
 RGM-redesign-complete/
 claude-ui-review/
 thumbs-temp/
 thumbnails/
-supabase/.temp/
+rgm-audit/
+deploy-*.log
+*.zip
 
-.env.vercel.preview
-.env.vercel.prod
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*~

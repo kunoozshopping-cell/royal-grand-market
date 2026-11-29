@@ -96,7 +96,7 @@ test('explicit setJsonLd(null) path never strips JSON-LD on /item/', () => {
   // Home head would call setJsonLd(null) — but syncDocumentHead must refuse on /item/.
   syncDocumentHead({ pathname: '/', listing: null })
   // After navigating to home pathname, home head is allowed:
-  assert.match(document.title, /Royal Grand Market \(RGM\)/)
+  assert.match(document.title, /Future-Ready Digital Assets \| Royal Grand Market/)
   assert.ok(canonicalHref().endsWith('/') || canonicalHref().endsWith('royalgrandmarket.com/'))
 
   // Restore product path + head, then prove null listing on /item/ keeps JSON-LD
@@ -124,6 +124,71 @@ test('/c/faceless-video-b-roll applies category head and keeps Collection JSON-L
 test('/ only then applies home head', () => {
   window.location.pathname = '/'
   syncDocumentHead({ pathname: '/' })
-  assert.match(document.title, /Royal Grand Market \(RGM\)/)
+  assert.match(document.title, /Future-Ready Digital Assets \| Royal Grand Market/)
   assert.ok(canonicalHref() === 'https://royalgrandmarket.com/' || canonicalHref().endsWith('royalgrandmarket.com/'))
+})
+
+function graphTypes() {
+  const data = JSON.parse(jsonLdText() || '{}')
+  return (data['@graph'] || [data]).map((row) => row['@type'])
+}
+
+test('direct open: server @graph for the same product (Product + Breadcrumb + Video) is kept', () => {
+  const id = 'official-1792958583123-link'
+  window.location.pathname = `/item/${id}`
+  let node = document.getElementById('rgm-page-jsonld')
+  if (!node) {
+    node = document.createElement('script')
+    node.setAttribute('type', 'application/ld+json')
+    node.id = 'rgm-page-jsonld'
+    document.head.appendChild(node)
+  }
+  node.textContent = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@graph': [
+      { '@type': 'Product', sku: id, name: 'Mystical Crystal Portal Loop' },
+      { '@type': 'BreadcrumbList', itemListElement: [] },
+      { '@type': 'VideoObject', name: 'SERVER VIDEO' },
+    ],
+  })
+  syncDocumentHead({
+    pathname: window.location.pathname,
+    listing: { ...sample, id, title: 'Mystical Crystal Portal Loop | 9:16 Vertical', previewVideo: 'https://cdn.example/demo.mp4' },
+  })
+  assert.deepEqual(graphTypes(), ['Product', 'BreadcrumbList', 'VideoObject'])
+  assert.match(jsonLdText(), /SERVER VIDEO/)
+  assert.ok(canonicalHref().endsWith(`/item/${id}`))
+})
+
+test('in-app navigation to another faceless product builds Product + Breadcrumb + Video', () => {
+  const id = 'official-1793208296205-link'
+  window.location.pathname = `/item/${id}`
+  syncDocumentHead({
+    pathname: window.location.pathname,
+    listing: {
+      ...sample,
+      id,
+      title: 'Futuristic Hypercar Wheel & Rim Spin Loop',
+      blurb: 'Spin loop. Secret https://drive.google.com/abc',
+      image: 'https://cdn.example/b.jpg',
+      previewVideo: 'https://cdn.example/demo2.mp4',
+    },
+  })
+  assert.deepEqual(graphTypes(), ['Product', 'BreadcrumbList', 'VideoObject'])
+  const data = JSON.parse(jsonLdText())
+  const video = data['@graph'].find((row) => row['@type'] === 'VideoObject')
+  assert.equal(video.contentUrl, 'https://cdn.example/demo2.mp4')
+  assert.ok(video.uploadDate.startsWith('2026-'))
+  assert.equal(data['@graph'][1].itemListElement[1].item, 'https://royalgrandmarket.com/c/faceless-video-b-roll')
+  assert.ok(!jsonLdText().includes('drive.google'), 'deliverable links must never leak')
+})
+
+test('non-video product gets Product + Breadcrumb only', () => {
+  const id = 'official-1793550602297-link'
+  window.location.pathname = `/item/${id}`
+  syncDocumentHead({
+    pathname: window.location.pathname,
+    listing: { ...sample, id, title: 'Free Complete Monthly & Annual Budget Planner', market: 'Planners & trackers', previewVideo: 'https://cdn.example/p.mp4' },
+  })
+  assert.deepEqual(graphTypes(), ['Product', 'BreadcrumbList'])
 })

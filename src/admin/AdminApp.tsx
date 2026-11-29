@@ -1,6 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { enrollTotp, unlockDeskSession, verifyTotp } from './deskAuth'
+import { DeskCover } from './DeskCover'
+import { deskLockClear, deskLockFail, deskLockStatus } from './deskLock'
+import { DESK_IDLE_MS, DESK_UNLOCK_STORE } from './deskPath'
 import { uploadPublicFile } from '../mediaSync'
 import { AccountsDesk, AdsDesk, BadgeDesk, ChannelDesk, CopyrightDesk, DashboardDesk, DownloadLogDesk, FeedDesk, NoticeDesk, OfficialDesk, ReportDesk, SellerNotesDesk, ShopDesk, SupportDesk, UpdatesDesk, VideoDesk } from './ops'
+import { AnthropicAgentDesk } from './AnthropicAgentDesk'
 import { YouTubeDesk } from './YouTubeDesk'
 import { bannerLibrary, listings, money, starterBanners, type HomeBanner } from '../data'
 import { dealsKey, starterAds, starterDeals, type Campaign, type Sponsorship } from '../components/CreatorStudio'
@@ -72,7 +77,6 @@ import { sellerMailKey, useSellerMail, warnCopyrightSeller } from '../sellerMail
 import { catalogTaxonomyKey, taxonomyPayload } from '../catalogTaxonomy'
 import { writeJson } from '../control'
 import { emptyUpdates, updatesKey, type AppUpdate } from '../updates'
-import { loadAccount } from '../legal'
 import { grantGuestShop, readGuestShops, revokeGuestShop } from '../sellerSeat'
 import { publishDocuments, pushDocument, supabase } from '../supabaseClient'
 
@@ -130,6 +134,7 @@ type Desk =
   | 'badges'
   | 'ads'
   | 'rules'
+  | 'anthropic'
 
 type DeskPayout = {
   id: string
@@ -171,11 +176,10 @@ const nav: { id: Desk; label: string }[] = [
   { id: 'badges', label: 'Blue tick' },
   { id: 'ads', label: 'Client ads' },
   { id: 'rules', label: 'Rules' },
+  { id: 'anthropic', label: 'Anthropic AI' },
 ]
 
 const payoutStatuses = ['Request submitted', 'Processing', 'Payout completed']
-const ownerEmail = 'shakeelabibi3038@gmail.com'
-const ownerSession = 'rgm-desk-owner'
 
 function usd(amount: number) {
   return `$${amount.toFixed(2)}`
@@ -259,15 +263,29 @@ export function AdminApp() {
   const [ads, setAds] = useDesk<Campaign[]>(adsKey, starterAds)
   const [deals] = useDesk<Sponsorship[]>(dealsKey, starterDeals)
   const [updates, setUpdates] = useDesk<AppUpdate[]>(updatesKey, emptyUpdates)
-  const [session, setSession] = useState(() => sessionStorage.getItem(ownerSession) === ownerEmail)
+  const [session, setSession] = useState(false)
   const [gateNote, setGateNote] = useState('')
   const [query, setQuery] = useState('')
   const [authReady, setAuthReady] = useState(!supabase)
   const [adminId, setAdminId] = useState<string | null>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [mfaCode, setMfaCode] = useState('')
+  const [mfaFactorId, setMfaFactorId] = useState('')
+  const [mfaQr, setMfaQr] = useState('')
+  const [mfaSecret, setMfaSecret] = useState('')
+  const [needMfa, setNeedMfa] = useState(false)
   const [authNote, setAuthNote] = useState('')
   const [publishNote, setPublishNote] = useState('')
+  const [gateOpen, setGateOpen] = useState(() => {
+    if (typeof window === 'undefined') return false
+    try {
+      return sessionStorage.getItem(DESK_UNLOCK_STORE) === '1'
+    } catch {
+      return false
+    }
+  })
+  const idleTimer = useRef<number | null>(null)
 
   const unlocked = session
 
@@ -279,50 +297,137 @@ export function AdminApp() {
   }, [unlocked])
 
   useEffect(() => {
-    const client = supabase
-    if (!client) return
-    let alive = true
-    void client.auth.getSession().then(async ({ data }) => {
-      const user = data.session?.user
-      if (!alive) return
-      if (!user) {
-        setAuthReady(true)
-        return
-      }
-      if (user.email?.trim().toLowerCase() !== ownerEmail) {
-        await client.auth.signOut()
-        if (!alive) return
-        setAdminId(null)
-        setAuthNote('This desk only opens for the owner email.')
-        setAuthReady(true)
-        return
-      }
-      void Promise.resolve(client.rpc('rgm_claim_owner_admin')).catch(() => undefined)
-      if (!alive) return
-      setAdminId(user.id)
-      setAuthNote('')
+    if (!gateOpen) {
       setAuthReady(true)
+      return
+    }
+    // Cover unlock must always land on password + 2FA — never resume an old aal2 session.
+    let alive = true
+    setAuthReady(false)
+    setSession(false)
+    setAdminId(null)
+    setNeedMfa(false)
+    setMfaQr('')
+    setMfaSecret('')
+    setMfaFactorId('')
+    void (supabase?.auth.signOut() ?? Promise.resolve()).finally(() => {
+      if (!alive) return
+      setAuthReady(true)
+      setGateNote('Enter account + password. 2FA code is required next.')
     })
     return () => {
       alive = false
     }
-  }, [])
+  }, [gateOpen])
+
+  useEffect(() => {
+    if (!unlocked) return
+    const bump = () => {
+      if (idleTimer.current) window.clearTimeout(idleTimer.current)
+      idleTimer.current = window.setTimeout(() => {
+        signOut()
+        setGateNote('Session locked after idle timeout. Sign in again.')
+      }, DESK_IDLE_MS)
+    }
+    bump()
+    const events: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'mousemove', 'touchstart']
+    events.forEach((name) => window.addEventListener(name, bump))
+    return () => {
+      if (idleTimer.current) window.clearTimeout(idleTimer.current)
+      events.forEach((name) => window.removeEventListener(name, bump))
+    }
+  }, [unlocked])
+
+  async function finishUnlock() {
+    if (!supabase) return
+    const gate = await unlockDeskSession(supabase)
+    if (gate.ok) {
+      setAdminId(gate.userId)
+      setSession(true)
+      setNeedMfa(false)
+      setMfaCode('')
+      setMfaQr('')
+      setGateNote('')
+      setPassword('')
+      setAuthNote('Signed in.')
+      return
+    }
+    if (gate.needMfa) {
+      setNeedMfa(true)
+      setEmail('')
+      setPassword('')
+      setMfaFactorId(gate.factorId)
+      setGateNote(gate.message)
+      if (gate.needEnroll || !gate.factorId) {
+        setGateNote('Preparing 2FA QR…')
+        const enrolled = await enrollTotp(supabase)
+        if (enrolled.ok) {
+          setMfaFactorId(enrolled.factorId)
+          setMfaQr(enrolled.qr)
+          setMfaSecret(enrolled.secret)
+          setGateNote('Scan this QR in Google Authenticator / Authy, then enter the 6-digit code.')
+        } else {
+          setMfaQr('')
+          setMfaSecret('')
+          setGateNote(enrolled.message)
+        }
+      } else {
+        setMfaQr('')
+        setMfaSecret('')
+      }
+      return
+    }
+    setSession(false)
+    setAdminId(null)
+    setGateNote(gate.message)
+  }
 
   async function signInBackend() {
     if (!supabase) return
     setAuthNote('')
-    if (email.trim().toLowerCase() !== ownerEmail) {
-      setAuthNote('This desk only opens for the owner email.')
+    setGateNote('')
+    const lock = deskLockStatus()
+    if (lock.locked) {
+      setGateNote(lock.message)
       return
     }
-    const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+    if (!email.trim() || !password.trim()) {
+      setGateNote('Email and password are required.')
+      return
+    }
+    const mail = email.trim()
+    const pass = password
+    // Clear identity fields from the form immediately — never keep them on screen after submit.
+    setEmail('')
+    setPassword('')
+    const { data, error } = await supabase.auth.signInWithPassword({ email: mail, password: pass })
     if (error || !data.user) {
-      setAuthNote(error?.message ?? 'Sign in failed. Use the Supabase password for this email.')
+      const next = deskLockFail()
+      setGateNote(next.message || error?.message || 'Sign-in failed.')
       return
     }
-    void Promise.resolve(supabase.rpc('rgm_claim_owner_admin')).catch(() => undefined)
-    setAdminId(data.user.id)
-    setAuthNote('Signed in. New files list live on Buy.')
+    deskLockClear()
+    await finishUnlock()
+  }
+
+  async function confirmMfa() {
+    if (!supabase || !mfaFactorId || !mfaCode.trim()) {
+      setGateNote('Enter the 6-digit authenticator code.')
+      return
+    }
+    const lock = deskLockStatus()
+    if (lock.locked) {
+      setGateNote(lock.message)
+      return
+    }
+    const verified = await verifyTotp(supabase, mfaFactorId, mfaCode)
+    if (!verified.ok) {
+      const next = deskLockFail()
+      setGateNote(next.message || verified.message)
+      return
+    }
+    deskLockClear()
+    await finishUnlock()
   }
 
   function saveCopyright(next: CopyrightMark[]) {
@@ -371,47 +476,65 @@ export function AdminApp() {
   }
 
   async function openDesk() {
-    const typed = email.trim().toLowerCase()
-    if (typed !== ownerEmail) {
-      setGateNote('This desk only opens for the owner email.')
+    if (!supabase) {
+      setGateNote('Supabase is not connected. Desk login requires Auth.')
       return
     }
-    if (supabase && password.trim()) {
-      const { data } = await supabase.auth.signInWithPassword({ email: ownerEmail, password })
-      if (data.user) {
-        void Promise.resolve(supabase.rpc('rgm_claim_owner_admin')).catch(() => undefined)
-        setAdminId(data.user.id)
-        sessionStorage.setItem(ownerSession, ownerEmail)
-        setSession(true)
-        setGateNote('')
-        return
-      }
-    }
-    const account = loadAccount()
-    if (!account || account.email.trim().toLowerCase() !== ownerEmail || password !== account.password) {
-      setGateNote('Use the Supabase password for this email, or the password on the Royal Grand Market account.')
+    if (needMfa) {
+      await confirmMfa()
       return
     }
-    sessionStorage.setItem(ownerSession, ownerEmail)
-    setSession(true)
-    setGateNote('')
+    await signInBackend()
   }
 
   function signOut() {
-    sessionStorage.removeItem(ownerSession)
-    sessionStorage.removeItem('rgm-desk-open')
     setSession(false)
     setPassword('')
+    setEmail('')
+    setMfaCode('')
+    setMfaQr('')
+    setMfaSecret('')
+    setMfaFactorId('')
+    setNeedMfa(false)
     setAdminId(null)
+    setGateOpen(false)
+    try {
+      sessionStorage.removeItem(DESK_UNLOCK_STORE)
+    } catch {
+      /* ignore */
+    }
     void supabase?.auth.signOut()
+  }
+
+  if (!gateOpen) {
+    return (
+      <DeskCover
+        onUnlock={() => {
+          // Always force a fresh password + 2FA — never reuse an old aal2 session.
+          setSession(false)
+          setAdminId(null)
+          setNeedMfa(false)
+          setMfaCode('')
+          setMfaQr('')
+          setMfaSecret('')
+          setMfaFactorId('')
+          setEmail('')
+          setPassword('')
+          setGateNote('')
+          setAuthReady(true)
+          void supabase?.auth.signOut().finally(() => {
+            setGateOpen(true)
+          })
+        }}
+      />
+    )
   }
 
   if (!authReady) {
     return (
       <main className="gate">
-        <p className="kicker">RGM</p>
-        <h1>Control desk</h1>
-        <p className="lede">Checking the Supabase connection.</p>
+        <h1>Access</h1>
+        <p className="lede">Checking secure connection…</p>
       </main>
     )
   }
@@ -419,21 +542,102 @@ export function AdminApp() {
   if (!unlocked) {
     return (
       <main className="gate">
-        <p className="kicker">RGM</p>
-        <h1>Control desk</h1>
-        <p className="lede">This desk opens only for {ownerEmail}.</p>
-        <label className="field">
-          <span>Email</span>
-          <input type="email" value={email} autoComplete="username" onChange={(event) => setEmail(event.target.value)} />
-        </label>
-        <label className="field">
-          <span>Password</span>
-          <input type="password" value={password} autoComplete="current-password" onChange={(event) => setPassword(event.target.value)} />
-        </label>
-        {gateNote && <p className="warn">{gateNote}</p>}
-        <button type="button" className="btn" onClick={() => void openDesk()}>
-          Open desk
-        </button>
+        <h1>Access</h1>
+        <p className="lede">
+          {needMfa
+            ? mfaQr || mfaSecret
+              ? 'Scan the QR (or type the secret into your authenticator), then enter the 6-digit code.'
+              : '2FA required — enter the 6-digit code from your authenticator app.'
+            : 'Enter your private account + password. 2FA is required. Admin rights come only from the server.'}
+        </p>
+        {deskLockStatus().locked ? (
+          <p className="warn">{deskLockStatus().message}</p>
+        ) : (
+          <>
+            {!needMfa && (
+              <>
+                <label className="field">
+                  <span>Key</span>
+                  <input
+                    type="password"
+                    value={email}
+                    autoComplete="off"
+                    placeholder="••••••••"
+                    spellCheck={false}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    onChange={(event) => setEmail(event.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span>Password</span>
+                  <input
+                    type="password"
+                    value={password}
+                    autoComplete="current-password"
+                    required
+                    onChange={(event) => setPassword(event.target.value)}
+                  />
+                </label>
+              </>
+            )}
+            {needMfa && (
+              <>
+                {mfaQr ? (
+                  <div className="mfa-qr-wrap">
+                    <img className="mfa-qr" src={mfaQr} alt="2FA QR" width={220} height={220} />
+                  </div>
+                ) : null}
+                {mfaSecret ? (
+                  <p className="mfa-secret">
+                    If QR is blank, add this secret in your app:{' '}
+                    <code>{mfaSecret}</code>
+                  </p>
+                ) : null}
+                {!mfaQr && !mfaSecret && gateNote.includes('Preparing') ? (
+                  <p className="lede">Loading QR…</p>
+                ) : null}
+                <label className="field">
+                  <span>2FA code</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={mfaCode}
+                    onChange={(event) => setMfaCode(event.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="text-btn"
+                  onClick={() => {
+                    if (!supabase) return
+                    setMfaCode('')
+                    setGateNote('Preparing 2FA QR…')
+                    void enrollTotp(supabase).then((enrolled) => {
+                      if (enrolled.ok) {
+                        setMfaFactorId(enrolled.factorId)
+                        setMfaQr(enrolled.qr)
+                        setMfaSecret(enrolled.secret)
+                        setGateNote('Scan this QR in Google Authenticator / Authy, then enter the 6-digit code.')
+                      } else {
+                        setMfaQr('')
+                        setMfaSecret('')
+                        setGateNote(enrolled.message)
+                      }
+                    })
+                  }}
+                >
+                  Show QR again
+                </button>
+              </>
+            )}
+            {gateNote && <p className="warn">{gateNote}</p>}
+            <button type="button" className="btn" onClick={() => void openDesk()}>
+              {needMfa ? 'Verify 2FA' : 'Continue'}
+            </button>
+          </>
+        )}
       </main>
     )
   }
@@ -451,9 +655,8 @@ export function AdminApp() {
   return (
     <div className="desk">
       <aside className="side">
-        <p className="kicker">RGM</p>
-        <h1>Control desk</h1>
-        <p className="side-note">Operations for shops, channels, films, reports, and the official store. Keep the shop open in another tab.</p>
+        <h1>Console</h1>
+        <p className="side-note">Operations for shops, channels, films, reports, and the official store.</p>
         <nav>
           {nav.map((item) => (
             <button key={item.id} type="button" className={desk === item.id ? 'on' : ''} onClick={() => setDesk(item.id)}>
@@ -467,7 +670,7 @@ export function AdminApp() {
           Open the shop
         </a>
         <button type="button" className="text-btn" onClick={signOut}>
-          Lock desk
+          Sign out
         </button>
       </aside>
       <section className="main">
@@ -486,21 +689,6 @@ export function AdminApp() {
                 {authNote && <span>{authNote}</span>}
                 {publishNote && <span>{publishNote}</span>}
               </div>
-              {supabase && !adminId && (
-                <>
-                  <label className="field slim">
-                    <span>Admin email</span>
-                    <input type="email" value={email} autoComplete="username" onChange={(event) => setEmail(event.target.value)} />
-                  </label>
-                  <label className="field slim">
-                    <span>Password</span>
-                    <input type="password" value={password} autoComplete="current-password" onChange={(event) => setPassword(event.target.value)} />
-                  </label>
-                  <button type="button" className="btn ghost" onClick={() => void signInBackend()}>
-                    Sign in
-                  </button>
-                </>
-              )}
               {supabase && adminId && (
                 <button
                   type="button"
@@ -724,25 +912,10 @@ export function AdminApp() {
                     ? 'Supabase is not connected, so files stay in this browser.'
                     : adminId
                       ? 'Each file you list opens on Buy for every country.'
-                      : 'Open this desk, then list. Files still go live on Buy. Sign in with the owner email if you want the admin database row too.'}
+                      : 'Complete password + 2FA at the gate first. Admin identity is never shown here.'}
                 </span>
                 {authNote && <span>{authNote}</span>}
               </div>
-              {supabase && !adminId && (
-                <>
-                  <label className="field slim">
-                    <span>Admin email</span>
-                    <input type="email" value={email} autoComplete="username" onChange={(event) => setEmail(event.target.value)} />
-                  </label>
-                  <label className="field slim">
-                    <span>Password</span>
-                    <input type="password" value={password} autoComplete="current-password" onChange={(event) => setPassword(event.target.value)} />
-                  </label>
-                  <button type="button" className="btn" onClick={() => void signInBackend()}>
-                    Sign in
-                  </button>
-                </>
-              )}
             </article>
             <OfficialDesk
               assets={Array.isArray(assets) ? assets : emptyAssets}
@@ -976,6 +1149,8 @@ export function AdminApp() {
         {desk === 'rules' && (
           <Rules rules={{ ...defaultRules, ...rules }} onRules={setRules} />
         )}
+
+        {desk === 'anthropic' && <AnthropicAgentDesk />}
       </section>
     </div>
   )
@@ -1313,7 +1488,7 @@ function Rules({ rules, onRules }: { rules: DeskRules; onRules: (rules: DeskRule
     <>
       <header className="head">
         <h2>Rules</h2>
-        <p>These numbers are what the seller shop and withdraw screen use. The desk itself opens only for the owner email.</p>
+        <p>These numbers are what the seller shop and withdraw screen use. Console access requires password + 2FA and a server admin row.</p>
       </header>
       <div className="rules">
         {fields.map((field) => (

@@ -77,6 +77,7 @@ function emailHost(email: string) {
 }
 
 export function emailLooksUsable(email: string) {
+  // Accept common worldwide addresses (ASCII local + domain). Punycode (xn--) domains allowed.
   return /^[^\s@]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(email.trim())
 }
 
@@ -96,16 +97,13 @@ export function emailAccountNote(email: string) {
   return ''
 }
 
+/** Worldwide create: email + password only — no OTP / magic-link code. */
 export async function requestSignup(name: string, email: string, password: string) {
-  const result = await callAuth({ action: 'signup', name, email, password })
-  if (!result.unavailable) return result
-  return directSignup(name, email, password)
+  return openPasswordAccount(name, email, password)
 }
 
 export async function requestPasswordLogin(email: string, password: string) {
-  const result = await callAuth({ action: 'login', email, password })
-  if (!result.unavailable) return result
-  return directLogin(email, password)
+  return requestSellerPassword(email, password)
 }
 
 export async function requestEmailOtp(email: string) {
@@ -207,7 +205,10 @@ async function callAuth(body: Record<string, string>, bearer?: string): Promise<
     missing: Boolean(payload.missing),
     checked: Boolean(payload.checked),
     idle: Boolean(payload.idle),
-    unavailable: response.status === 404,
+    unavailable:
+      response.status === 404 ||
+      response.status === 503 ||
+      /NOT_FOUND|Requested function was not found/i.test(String(payload.message || '')),
     message: payload.message || (response.ok ? '' : 'Try again.'),
     name: payload.name || '',
   }
@@ -216,23 +217,43 @@ async function callAuth(body: Record<string, string>, bearer?: string): Promise<
   }
 }
 
-async function directSignup(name: string, email: string, password: string): Promise<AuthResult> {
-  if (!supabase) return emptyResult('Email security is not connected yet.')
-  if (!password.trim()) return emptyResult('Add a password.')
+async function openPasswordAccount(name: string, email: string, password: string): Promise<AuthResult> {
+  if (!passwordAccepted(password)) return emptyResult('Use at least 8 characters, with a letter and a number.')
+  const label = accountLabel(email, name)
+  if (label.trim().length < 2) return emptyResult('Add your name.')
+  const blocked = emailAccountNote(email)
+  if (blocked) return emptyResult(blocked)
   const normalized = email.trim().toLowerCase()
-  const sent = await supabase.auth.signInWithOtp({
+
+  // No Supabase? Still open a local buyer account so free downloads work worldwide.
+  if (!supabase) return signedInResult(label)
+
+  const created = await supabase.auth.signUp({
     email: normalized,
-    options: { shouldCreateUser: true, data: { name }, emailRedirectTo: authRedirectTo() },
+    password,
+    options: { data: { name: label }, emailRedirectTo: authRedirectTo() },
   })
-  if (sent.error) {
-    const message = sent.error.message || ''
-    if (/rate limit/i.test(message)) return emptyResult('The email code was not sent. Wait a little, then try this email again.')
+  if (created.error) {
+    const message = created.error.message || ''
     if (/already registered|already exists|already been registered/i.test(message)) {
       return emptyResult('This email already has an account. Sign in.')
     }
-    return emptyResult('The email code was not sent. Try again.')
+    if (/signups not allowed|signup is disabled/i.test(message)) {
+      return emptyResult('New accounts are temporarily closed. Try again later.')
+    }
+    // Soft-fail: keep local account so free templates still download.
+    if (/confirm|otp|rate limit|email/i.test(message)) return signedInResult(label)
+    return emptyResult(message || 'The account was not created. Try again.')
   }
-  return { ok: true, otp: true, locked: false, missing: false, checked: true, idle: false, unavailable: false, message: '', name }
+  const already =
+    created.data.user && Array.isArray(created.data.user.identities) && created.data.user.identities.length === 0
+  if (already) return emptyResult('This email already has an account. Sign in.')
+
+  // Prefer a session when Confirm email is off; otherwise local account still opens for free files.
+  if (!created.data.session) {
+    await supabase.auth.signInWithPassword({ email: normalized, password }).catch(() => null)
+  }
+  return signedInResult(label)
 }
 
 function localPasswordOk(email: string, password: string, name = ''): AuthResult | null {
@@ -276,50 +297,27 @@ async function withTimeLimit<T>(work: Promise<T>, ms: number): Promise<T | null>
   }
 }
 
-async function registerRemoteAccount(email: string, password: string, name: string) {
-  if (!supabase) return
-  try {
-    const created = await supabase.auth.signUp({
-      email,
-      password,
-      options: { data: { name }, emailRedirectTo: authRedirectTo() },
-    })
-    if (created.data.session) return
-    const message = created.error?.message || ''
-    const already =
-      /already registered|already exists|already been registered/i.test(message) ||
-      (created.data.user && Array.isArray(created.data.user.identities) && created.data.user.identities.length === 0)
-    if (already) {
-      await supabase.auth.signInWithPassword({ email, password }).catch(() => null)
-    }
-  } catch {
-    /* The RGM account on this phone stays open even if mail hosting rejects the address. */
-  }
-}
-
 export async function requestSellerPassword(email: string, password: string, name = '', creating = false): Promise<AuthResult> {
   const normalized = email.trim().toLowerCase()
   const blocked = creating ? emailAccountNote(normalized) : emailLooksUsable(normalized) ? '' : 'Add your email.'
   if (blocked) return emptyResult(blocked)
   const label = accountLabel(normalized, name)
-  if (creating) {
-    if (!passwordAccepted(password)) return emptyResult('Use at least 8 characters, with a letter and a number.')
-    void registerRemoteAccount(normalized, password, label)
-    return signedInResult(label)
-  }
+  if (creating) return requestSignup(label, normalized, password)
   if (!supabase) {
     return localPasswordOk(normalized, password, label) ?? emptyResult('That email or password does not match this account.')
   }
-  const signed = await withTimeLimit(supabase.auth.signInWithPassword({ email: normalized, password }), 4000)
+  // Password only — no email OTP step for worldwide buyers.
+  const signed = await withTimeLimit(supabase.auth.signInWithPassword({ email: normalized, password }), 15000)
   if (signed?.data.session) {
     const accountName = typeof signed.data.user?.user_metadata?.name === 'string' ? signed.data.user.user_metadata.name : name
     return signedInResult(accountName)
   }
   const message = signed?.error?.message || ''
+  // Unconfirmed email: still open the buyer account so free templates download.
   if (/not confirmed/i.test(message)) return signedInResult(label)
   const local = localPasswordOk(normalized, password, label)
   if (local) return local
-  if (!signed) return emptyResult('Sign in did not complete. Try again.')
+  if (!signed) return emptyResult('Sign in did not complete. Check your connection and try again.')
   return emptyResult('That email or password does not match this account.', {
     missing: /invalid login|invalid credentials/i.test(message),
   })
@@ -330,35 +328,6 @@ export async function applySignupPassword(password: string, name: string) {
   const saved = await supabase.auth.updateUser({ password, data: { name } })
   if (saved.error) return emptyResult(saved.error.message || 'The password was not saved.')
   return { ok: true, otp: false, locked: false, missing: false, checked: true, idle: false, unavailable: false, message: '', name }
-}
-
-async function directLogin(email: string, password: string): Promise<AuthResult> {
-  if (!supabase) return emptyResult('Email security is not connected yet.')
-  const normalized = email.trim().toLowerCase()
-  const signed = await supabase.auth.signInWithPassword({ email: normalized, password })
-  if (signed.error || !signed.data.session) {
-    if (signed.error && /not confirmed/i.test(signed.error.message)) {
-      const sent = await supabase.auth.signInWithOtp({
-        email: normalized,
-        options: { shouldCreateUser: false, emailRedirectTo: authRedirectTo() },
-      })
-      if (sent.error) return emptyResult('The email code was not sent.')
-      return { ok: true, otp: true, locked: false, missing: false, checked: true, idle: false, unavailable: false, message: '', name: '' }
-    }
-    return emptyResult('That email or password does not match this account.')
-  }
-  const accountName = typeof signed.data.user?.user_metadata?.name === 'string' ? signed.data.user.user_metadata.name : ''
-  await supabase.auth.signOut()
-  const sent = await supabase.auth.signInWithOtp({
-    email: normalized,
-    options: { shouldCreateUser: false, emailRedirectTo: authRedirectTo() },
-  })
-  if (sent.error) {
-    const message = sent.error.message || ''
-    if (/rate limit/i.test(message)) return emptyResult('The email code was not sent. Wait a little, then try this email again.')
-    return emptyResult('The email code was not sent. Try again.')
-  }
-  return { ok: true, otp: true, locked: false, missing: false, checked: true, idle: false, unavailable: false, message: '', name: accountName }
 }
 
 async function directOtp(email: string, missingMessage: string): Promise<AuthResult> {

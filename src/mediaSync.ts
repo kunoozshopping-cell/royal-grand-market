@@ -1,5 +1,5 @@
 import { deletedVideosKey, readJson, writeJson } from './control'
-import { supabase } from './supabaseClient'
+import { ensureSupabase, supabase } from './supabaseClient'
 
 export const publicVideosKey = 'rgm-public-videos'
 
@@ -14,37 +14,131 @@ export type SharedVideo = {
   ownerEmail?: string
 }
 
-export function uploadPublicFile(path: string, file: Blob, contentType: string, onProgress?: (percent: number) => void) {
+export type UploadPublicOptions = {
+  cacheControl?: string
+  onProgress?: (percent: number) => void
+}
+
+function asUploadOptions(arg?: ((percent: number) => void) | UploadPublicOptions): UploadPublicOptions {
+  if (typeof arg === 'function') return { onProgress: arg }
+  return arg ?? {}
+}
+
+/** Prefer the signed-in user's JWT (admin/seller); fall back to anon for public reads/legacy. */
+async function storageBearer(anon: string) {
+  try {
+    const client = await ensureSupabase()
+    const session = client ? (await client.auth.getSession()).data.session : null
+    if (session?.access_token) return session.access_token
+  } catch {
+    /* keep anon */
+  }
+  return anon
+}
+
+/** Marker stored in listing.fileUrl — never a public Storage URL. */
+export const PRIVATE_FILE_PREFIX = 'rgm-private://'
+
+export function isPrivateFileRef(value?: string | null) {
+  return Boolean(value && value.startsWith(PRIVATE_FILE_PREFIX))
+}
+
+export function privateObjectPath(value: string) {
+  if (!isPrivateFileRef(value)) return ''
+  return value.slice(PRIVATE_FILE_PREFIX.length).replace(/^\/+/, '')
+}
+
+/**
+ * Paid/deliverable files — private bucket. Path must start with auth uid (RLS).
+ * Returns rgm-private://{objectPath} (not a public URL).
+ */
+export function uploadPrivateFile(
+  path: string,
+  file: Blob,
+  contentType: string,
+  onProgressOrOptions?: ((percent: number) => void) | UploadPublicOptions,
+) {
+  const options = asUploadOptions(onProgressOrOptions)
+  const url = import.meta.env.VITE_SUPABASE_URL?.trim() ?? ''
+  const anon = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ?? ''
+  const clean = path.replace(/[^a-zA-Z0-9._/-]/g, '-').replace(/^\/+/, '')
+  if (!url || !anon || !clean) {
+    options.onProgress?.(100)
+    return Promise.resolve('')
+  }
+  const objectPath = clean.split('/').map((part) => encodeURIComponent(part)).join('/')
+  return (async () => {
+    const bearer = await storageBearer(anon)
+    if (!bearer || bearer === anon) {
+      options.onProgress?.(100)
+      return ''
+    }
+    return new Promise<string>((resolve) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', `${url.replace(/\/$/, '')}/storage/v1/object/rgm-private/${objectPath}`)
+      xhr.setRequestHeader('apikey', anon)
+      xhr.setRequestHeader('Authorization', `Bearer ${bearer}`)
+      xhr.setRequestHeader('Content-Type', contentType || 'application/octet-stream')
+      xhr.setRequestHeader('x-upsert', 'true')
+      xhr.upload.onprogress = (event) => {
+        if (!event.lengthComputable || !options.onProgress) return
+        options.onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)))
+      }
+      xhr.onload = () => {
+        if (xhr.status < 200 || xhr.status >= 300) {
+          resolve('')
+          return
+        }
+        options.onProgress?.(100)
+        resolve(`${PRIVATE_FILE_PREFIX}${clean}`)
+      }
+      xhr.onerror = () => resolve('')
+      xhr.send(file)
+    })
+  })()
+}
+
+export function uploadPublicFile(
+  path: string,
+  file: Blob,
+  contentType: string,
+  onProgressOrOptions?: ((percent: number) => void) | UploadPublicOptions,
+) {
+  const options = asUploadOptions(onProgressOrOptions)
   const url = import.meta.env.VITE_SUPABASE_URL?.trim() ?? ''
   const anon = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ?? ''
   const clean = path.replace(/[^a-zA-Z0-9._/-]/g, '-')
   if (!url || !anon) {
-    onProgress?.(100)
+    options.onProgress?.(100)
     return Promise.resolve('')
   }
   const objectPath = clean.split('/').map((part) => encodeURIComponent(part)).join('/')
-  return new Promise<string>((resolve) => {
-    const xhr = new XMLHttpRequest()
-    xhr.open('POST', `${url.replace(/\/$/, '')}/storage/v1/object/rgm-media/${objectPath}`)
-    xhr.setRequestHeader('apikey', anon)
-    xhr.setRequestHeader('Authorization', `Bearer ${anon}`)
-    xhr.setRequestHeader('Content-Type', contentType || 'application/octet-stream')
-    xhr.setRequestHeader('x-upsert', 'true')
-    xhr.upload.onprogress = (event) => {
-      if (!event.lengthComputable || !onProgress) return
-      onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)))
-    }
-    xhr.onload = () => {
-      if (xhr.status < 200 || xhr.status >= 300) {
-        resolve('')
-        return
+  return (async () => {
+    const bearer = await storageBearer(anon)
+    return new Promise<string>((resolve) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', `${url.replace(/\/$/, '')}/storage/v1/object/rgm-media/${objectPath}`)
+      xhr.setRequestHeader('apikey', anon)
+      xhr.setRequestHeader('Authorization', `Bearer ${bearer}`)
+      xhr.setRequestHeader('Content-Type', contentType || 'application/octet-stream')
+      xhr.setRequestHeader('x-upsert', 'true')
+      if (options.cacheControl) xhr.setRequestHeader('cacheControl', options.cacheControl)
+      xhr.upload.onprogress = (event) => {
+        if (!event.lengthComputable || !options.onProgress) return
+        options.onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)))
       }
-      onProgress?.(100)
-      resolve(`${url.replace(/\/$/, '')}/storage/v1/object/public/rgm-media/${objectPath}`)
-    }
-    xhr.onerror = () => resolve('')
-    xhr.send(file)
-  })
+      xhr.onload = () => {
+        if (xhr.status < 200 || xhr.status >= 300) {
+          resolve('')
+          return
+        }
+        options.onProgress?.(100)
+        resolve(`${url.replace(/\/$/, '')}/storage/v1/object/public/rgm-media/${objectPath}`)
+      }
+      xhr.onerror = () => resolve('')
+      xhr.send(file)
+    })
+  })()
 }
 
 export function deletePublicFile(path: string) {
@@ -53,13 +147,17 @@ export function deletePublicFile(path: string) {
   const clean = path.replace(/^\/+/, '')
   if (!url || !anon || !clean) return Promise.resolve(false)
   const objectPath = clean.split('/').map((part) => encodeURIComponent(part)).join('/')
-  return fetch(`${url.replace(/\/$/, '')}/storage/v1/object/rgm-media/${objectPath}`, {
-    method: 'DELETE',
-    headers: {
-      apikey: anon,
-      Authorization: `Bearer ${anon}`,
-    },
-  }).then((response) => response.ok)
+  return (async () => {
+    const bearer = await storageBearer(anon)
+    const response = await fetch(`${url.replace(/\/$/, '')}/storage/v1/object/rgm-media/${objectPath}`, {
+      method: 'DELETE',
+      headers: {
+        apikey: anon,
+        Authorization: `Bearer ${bearer}`,
+      },
+    })
+    return response.ok
+  })()
 }
 
 function storagePath(videoUrl: string) {

@@ -55,6 +55,8 @@ export type SeoListingInput = {
   image?: string
   images?: string[]
   subcategory?: string
+  /** Watermarked demo (Listing.previewVideo) — https only is used. */
+  previewVideo?: string
 }
 
 function trimTrailingSeparators(title: string) {
@@ -97,14 +99,15 @@ export function listingTitle(item: SeoListingInput) {
   const isFree = Number(item.price) === 0
   const alreadyFree = /\bfree\b/i.test(raw)
   const suffix = isFree && !alreadyFree ? ' — Free download' : ''
-  const brand = ' | Royal Grand Market'
-  let full = `${raw}${suffix}${brand}`
-  if (full.length <= 65) return full
-  full = `${raw}${suffix}`
-  if (full.length <= 65) return full
-  const budget = Math.max(20, 65 - suffix.length)
-  const shortened = trimTrailingSeparators(shortenProductTitle(raw, Math.min(60, budget)))
-  return `${shortened}${suffix}`
+  const brand = ' | RGM'
+  const max = 60
+  const withFree = `${raw}${suffix}${brand}`
+  if (withFree.length <= max) return withFree
+  const plain = `${raw}${brand}`
+  if (plain.length <= max) return plain
+  const budget = Math.max(8, max - brand.length - 1)
+  const shortened = trimTrailingSeparators(shortenProductTitle(raw, budget) || trimAtWord(raw, budget))
+  return `${shortened}…${brand}`
 }
 
 /** Identical rules to seo/head.mjs productDescriptionText. */
@@ -180,9 +183,9 @@ function setJsonLd(data: Record<string, unknown> | null) {
   node.textContent = JSON.stringify(data).replace(/</g, '\\u003c')
 }
 
-const homeTitle = 'Royal Grand Market (RGM) — Free Templates, Planners & Faceless B-Roll Videos'
+const homeTitle = 'Future-Ready Digital Assets | Royal Grand Market'
 const homeDescription =
-  'Download free digital templates, printable planners, social media kits and faceless 4K vertical B-roll video loops. New files added weekly on Royal Grand Market.'
+  'Royal Grand Market — future-ready digital assets for modern creators. Free planners, social kits, and faceless B-roll. Instant download.'
 
 function applyHomeHead() {
   document.title = homeTitle
@@ -211,20 +214,99 @@ function applyProductHead(item: SeoListingInput) {
   setMeta('name', 'twitter:title', seo.title)
   setMeta('name', 'twitter:description', seo.description)
   setMeta('name', 'twitter:image', seo.image)
-  setJsonLd({
-    '@context': 'https://schema.org',
-    '@type': 'Product',
-    name: cleanTitle(item.title) || item.title,
-    description: seo.description,
-    sku: item.id,
-    offers: {
-      '@type': 'Offer',
-      price: Number(item.price).toFixed(2),
-      priceCurrency: 'USD',
-      availability: 'https://schema.org/InStock',
-      url: seo.url,
+  // The server already sent the full @graph (Product + BreadcrumbList + VideoObject) for this
+  // exact product when the page was opened on its own URL: keep it untouched.
+  if (serverGraphIsFor(item.id)) return
+  setJsonLd(productGraph(item, seo))
+}
+
+/** True when #rgm-page-jsonld already holds a server @graph whose Product sku is this id. */
+function serverGraphIsFor(id: string) {
+  const node = typeof document !== 'undefined' ? document.getElementById('rgm-page-jsonld') : null
+  if (!node?.textContent) return false
+  try {
+    const data = JSON.parse(node.textContent) as { '@graph'?: Array<Record<string, unknown>> }
+    const graph = Array.isArray(data['@graph']) ? data['@graph'] : []
+    return graph.some((row) => row['@type'] === 'Product' && row.sku === id)
+  } catch {
+    return false
+  }
+}
+
+/** Same rule as seo/text.mjs parseCreatedAt: 13-digit ms timestamp inside the id. */
+function createdAtFromId(id: string) {
+  const match = String(id || '').match(/(?:^|-)(\d{13})(?:-|$)/)
+  if (!match) return ''
+  const ms = Number(match[1])
+  return Number.isFinite(ms) && ms > 1e12 ? new Date(ms).toISOString() : ''
+}
+
+function httpsOnly(value: string | undefined) {
+  const src = String(value || '').trim()
+  return /^https:\/\//i.test(src) ? src : ''
+}
+
+/** Client mirror of seo/head.mjs productHead @graph (used after in-app navigation). */
+function productGraph(item: SeoListingInput, seo: ReturnType<typeof listingSeo>) {
+  const name = cleanTitle(item.title) || item.title
+  const images = (item.images && item.images.length ? item.images : [item.image || ''])
+    .map((src) => httpsOnly(src))
+    .filter(Boolean)
+    .slice(0, 5)
+  const imageList = images.length ? images : [seo.image]
+  const keywords = (item.tags || []).map((tag) => seoText(tag)).filter(Boolean).join(', ')
+  const seller = item.seller || 'RGM'
+  const graph: Array<Record<string, unknown>> = [
+    {
+      '@type': 'Product',
+      name,
+      description: seo.description,
+      image: imageList,
+      sku: item.id,
+      category: seo.category,
+      brand: { '@type': 'Brand', name: seller },
+      ...(keywords ? { keywords } : {}),
+      offers: {
+        '@type': 'Offer',
+        url: seo.url,
+        price: Number(item.price).toFixed(2),
+        priceCurrency: 'USD',
+        availability: 'https://schema.org/InStock',
+        itemCondition: 'https://schema.org/NewCondition',
+        seller: { '@type': 'Organization', name: seller },
+      },
     },
-  })
+    {
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Home', item: `${PRODUCTION_ORIGIN}/` },
+        { '@type': 'ListItem', position: 2, name: seo.category, item: `${PRODUCTION_ORIGIN}/c/${seo.categorySlug}` },
+        { '@type': 'ListItem', position: 3, name, item: seo.url },
+      ],
+    },
+  ]
+  const demo = httpsOnly(item.previewVideo)
+  const uploadDate = createdAtFromId(item.id)
+  if (seo.category === 'Faceless video & B-roll' && demo && uploadDate) {
+    const durationRaw = String((item as { duration?: string | number }).duration || '').trim()
+    let duration = ''
+    if (/^P/i.test(durationRaw)) duration = durationRaw
+    else {
+      const seconds = Number(durationRaw)
+      if (Number.isFinite(seconds) && seconds > 0) duration = `PT${Math.round(seconds)}S`
+    }
+    graph.push({
+      '@type': 'VideoObject',
+      name,
+      description: seo.description,
+      thumbnailUrl: imageList[0],
+      uploadDate,
+      contentUrl: demo,
+      embedUrl: seo.url,
+      ...(duration ? { duration } : {}),
+    })
+  }
+  return { '@context': 'https://schema.org', '@graph': graph }
 }
 
 function applyCategoryHead(marketOrSlug: string) {
@@ -233,7 +315,11 @@ function applyCategoryHead(marketOrSlug: string) {
   const known = fromSlug || fromMarket
   const market = known?.market || normalizeMarket(marketOrSlug)
   const slug = known?.slug || marketToSlug(market)
-  const title = known?.title || `${market} | Royal Grand Market`
+  const rawTitle = known?.title || `${market} | Royal Grand Market`
+  const title =
+    rawTitle.length <= 60
+      ? rawTitle
+      : `${trimTrailingSeparators(shortenProductTitle(rawTitle, 53) || trimAtWord(rawTitle, 53))}… | RGM`
   const description =
     known?.description ||
     `Browse ${market.toLowerCase()} digital downloads on Royal Grand Market. Instant download from RGM Official and approved sellers.`
@@ -312,6 +398,7 @@ export function syncDocumentHead(state: PageSeoState = {}) {
         image: 'image' in listing ? String(listing.image || '') : '',
         images: 'gallery' in listing && Array.isArray((listing as Listing).gallery) ? (listing as Listing).gallery : undefined,
         subcategory: 'subcategory' in listing ? String(listing.subcategory || '') : '',
+        previewVideo: 'previewVideo' in listing ? String((listing as Listing).previewVideo || '') : '',
       })
     }
     return

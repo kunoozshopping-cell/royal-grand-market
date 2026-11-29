@@ -1,6 +1,8 @@
 /**
  * Buyer markets with SEO copy. normalizeMarket mirrors src/catalogTaxonomy.ts.
+ * Long page intros live in seo/categoryText.mjs so they can be edited in one place.
  */
+import { CATEGORY_INTRO } from './categoryText.mjs'
 
 export const CATEGORIES = [
   {
@@ -84,6 +86,11 @@ export function categoryBySlug(slug) {
 
 export function categoryByMarket(market) {
   return byMarket.get(market) || null
+}
+
+for (const row of CATEGORIES) {
+  const intro = CATEGORY_INTRO[row.slug]
+  if (intro) row.intro = intro
 }
 
 export function marketToSlug(market) {

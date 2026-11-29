@@ -50,9 +50,7 @@ const PROTECTED_TERMS = [
   'mcdonalds',
   "mcdonald's",
   'starbucks',
-  'canva',
-  'canva pro',
-  'envato',
+  // Canva / Envato are listing platforms RGM sellers use — do not block their names in titles or template URLs.
   'envato elements',
   'shutterstock',
   'getty images',
@@ -109,10 +107,18 @@ function normalize(text: string) {
     .trim()
 }
 
+function stripUrls(text: string) {
+  return text.replace(/https?:\/\/\S+/gi, ' ')
+}
+
 function haystackOf(input: CopyrightScanInput) {
   const tags = Array.isArray(input.tags) ? input.tags.join(' ') : input.tags || ''
-  const fileStem = (input.fileName || '').replace(/\.[^.]+$/, '')
-  return normalize([input.title, input.description, input.blurb, tags, fileStem, input.fileName, input.metadata].filter(Boolean).join(' '))
+  // Never scan raw https links — Canva/Drive URLs were falsely blocking listings.
+  const fileStem = stripUrls(input.fileName || '').replace(/\.[^.]+$/, '')
+  const fileName = stripUrls(input.fileName || '')
+  return normalize(
+    stripUrls([input.title, input.description, input.blurb, tags, fileStem, fileName, input.metadata].filter(Boolean).join(' ')),
+  )
 }
 
 export function scanCopyrightText(input: CopyrightScanInput): CopyrightScanHit {

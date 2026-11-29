@@ -12,7 +12,7 @@ const BASE = (process.env.SEO_BASE || 'https://royalgrandmarket.com').replace(/\
 const ITEM_ID = 'official-1793550602297-link'
 const ITEM_PATH = `/item/${ITEM_ID}`
 const CATEGORY_PATH = '/c/faceless-video-b-roll'
-const HOME_TITLE = 'Royal Grand Market (RGM) — Free Templates'
+const HOME_TITLE = 'Future-Ready Digital Assets | Royal Grand Market'
 
 async function withPage(run) {
   const browser = await chromium.launch({ headless: true })

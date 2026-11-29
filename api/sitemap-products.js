@@ -1,11 +1,13 @@
 import { publicListings, readDesk } from '../seo/data.mjs'
-import { day, ORIGIN, sendXml, xmlEscape } from './_sitemap-util.js'
+import { isIndexableListing } from '../seo/listingQuality.mjs'
+import { day, ORIGIN, sendXml, sendXmlError, xmlEscape } from './_sitemap-util.js'
 
 export default async function handler(req, res) {
   try {
     const desk = await readDesk()
     const { items } = publicListings(desk)
     const body = items
+      .filter((item) => isIndexableListing(item))
       .map((item) => {
         const lastmod = day(
           Date.parse(item.createdAt) > Date.parse(item.updatedAt) ? item.createdAt : item.updatedAt,
@@ -35,11 +37,6 @@ ${body}
 `,
     )
   } catch {
-    sendXml(
-      res,
-      `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>
-`,
-    )
+    sendXmlError(res)
   }
 }
