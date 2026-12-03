@@ -715,6 +715,7 @@ export function ProfileScreen({
             }}
           />
           <div className="menu">
+            <p className="menu-group-label">Library & channel</p>
             <button type="button" className="menu-row" onClick={() => { setBuyerTab('purchases'); openPanel('purchases', 'settings') }}>
               <strong>My purchases</strong>
               <span>Your library downloads</span>
@@ -727,10 +728,26 @@ export function ProfileScreen({
               <strong>Edit channel</strong>
               <span>Name, photo, bio, description</span>
             </button>
-            <button type="button" className="menu-row" onClick={() => openPanel('analytics', 'settings')}>
-              <strong>Connect site, Home pins & analytics</strong>
-              <span>Website → pins → your traffic · {totalViews.toLocaleString()} views</span>
+
+            <p className="menu-group-label">Growth studio</p>
+            <button type="button" className="menu-row menu-row-accent" onClick={() => openPanel('analytics', 'settings')}>
+              <strong>Traffic studio</strong>
+              <span>Website · Home pins · analytics · {totalViews.toLocaleString()} views</span>
             </button>
+            <button type="button" className="menu-row" onClick={() => openPanel('affiliate', 'settings')}>
+              <strong>Affiliate</strong>
+              <span>10% of template sales from your link</span>
+            </button>
+            <button type="button" className="menu-row" onClick={() => openPanel('brand', 'settings')}>
+              <strong>Brand promotion</strong>
+              <span>{campaigns[0] ? campaigns[0].name : 'Launch from $10'}</span>
+            </button>
+            <button type="button" className="menu-row" onClick={() => openPanel('deals', 'settings')}>
+              <strong>Brand deals</strong>
+              <span>{deals.length} proposals</span>
+            </button>
+
+            <p className="menu-group-label">Create & sell</p>
             <button
               type="button"
               className="menu-row"
@@ -761,18 +778,8 @@ export function ProfileScreen({
               <strong>{shop ? 'Your shop' : 'Create seller account'}</strong>
               <span>{shop ? shop.name : 'Shop, sales, and listings'}</span>
             </button>
-            <button type="button" className="menu-row" onClick={() => openPanel('deals', 'settings')}>
-              <strong>Brand deals</strong>
-              <span>{deals.length} proposals</span>
-            </button>
-            <button type="button" className="menu-row" onClick={() => openPanel('brand', 'settings')}>
-              <strong>Brand promotion</strong>
-              <span>{campaigns[0] ? campaigns[0].name : 'Launch from $10'}</span>
-            </button>
-            <button type="button" className="menu-row" onClick={() => openPanel('affiliate', 'settings')}>
-              <strong>Affiliate</strong>
-              <span>10% of template sales from your link</span>
-            </button>
+
+            <p className="menu-group-label">Account & policies</p>
             <button type="button" className="menu-row" onClick={() => openPanel('account', 'settings')}>
               <strong>Account</strong>
               <span>{prefs.country}</span>

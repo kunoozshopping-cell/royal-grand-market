@@ -154,13 +154,17 @@ export function DiscoverFeed({
 
   return (
     <section className="discover-feed" aria-label="Discover">
-      <div className="section-head">
-        <h3>Discover</h3>
+      <div className="section-head discover-head">
+        <div>
+          <h3>Discover</h3>
+          <p className="discover-lead">
+            Tap a pin → creator’s verified website. Fair rotation. Save stays on RGM.
+          </p>
+        </div>
+        <span className="discover-count" aria-live="polite">
+          {posts.length} pin{posts.length === 1 ? '' : 's'}
+        </span>
       </div>
-      <p className="discover-lead">
-        Tap a pin → go to the creator’s connected website. Fair rotation so every creator can earn traffic. Save stays on
-        Royal Grand Market.
-      </p>
       <div className="discover-toolbar">
         <div className="discover-filters" role="tablist" aria-label="Discover categories">
           {DISCOVER_CATEGORIES.map((item) => (
@@ -182,7 +186,7 @@ export function DiscoverFeed({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search posts…"
+            placeholder="Search creators, pins, sites…"
             autoComplete="off"
           />
         </label>

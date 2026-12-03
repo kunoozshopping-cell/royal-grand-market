@@ -38,6 +38,30 @@ import { uploadOptimizedThumbnail } from '../imageOptimize'
 import { readJson, useLive, writeJson } from '../control'
 import { pushDocument } from '../supabaseClient'
 
+type GrowthTab = 'overview' | 'website' | 'pins' | 'analytics' | 'drafts'
+
+function pct(num: number, den: number) {
+  if (!den) return '—'
+  return `${((num / den) * 100).toFixed(1)}%`
+}
+
+function hostOf(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return url
+  }
+}
+
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function CreatorGrowthPanel({
   email,
   handle,
@@ -56,8 +80,13 @@ export function CreatorGrowthPanel({
   const mineSites = websitesForOwner(sites, email)
   const cleanHandle = handle.replace(/^@/, '').toLowerCase()
   const verifiedSite = verifiedSiteForCreator(sites, email, cleanHandle)
-  const myPosts = posts.filter((item) => item.creatorHandle === cleanHandle || item.creatorId === email.trim().toLowerCase())
+  const myPosts = posts.filter(
+    (item) => item.creatorHandle === cleanHandle || item.creatorId === email.trim().toLowerCase(),
+  )
+  const livePins = myPosts.filter((item) => item.status === 'approved')
+  const pendingPins = myPosts.filter((item) => item.status === 'pending')
 
+  const [tab, setTab] = useState<GrowthTab>(() => (verifiedSite ? 'pins' : 'overview'))
   const [range, setRange] = useState<AnalyticsRange>('7d')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -70,7 +99,8 @@ export function CreatorGrowthPanel({
   const [homeWebsite, setHomeWebsite] = useState('')
   const [homeLabel, setHomeLabel] = useState<'free' | 'premium' | 'inspiration'>('inspiration')
 
-  const destination = (homeWebsite.trim() && isHttpsUrl(homeWebsite) ? homeWebsite.trim() : '') || verifiedSite?.url || ''
+  const destination =
+    (homeWebsite.trim() && isHttpsUrl(homeWebsite) ? homeWebsite.trim() : '') || verifiedSite?.url || ''
 
   const [siteName, setSiteName] = useState('')
   const [siteUrl, setSiteUrl] = useState('')
@@ -88,6 +118,34 @@ export function CreatorGrowthPanel({
     [events, cleanHandle, range],
   )
   const myPinDrafts = pinDrafts.filter((item) => item.creatorHandle === cleanHandle)
+
+  const steps = [
+    {
+      id: 'site',
+      label: 'Website connected',
+      done: mineSites.length > 0,
+      hint: 'Add your HTTPS site',
+    },
+    {
+      id: 'verify',
+      label: 'Ownership verified',
+      done: Boolean(verifiedSite),
+      hint: 'Meta tag or DNS',
+    },
+    {
+      id: 'pin',
+      label: 'Home pin submitted',
+      done: myPosts.length > 0,
+      hint: 'Send for desk review',
+    },
+    {
+      id: 'live',
+      label: 'Live on Discover',
+      done: livePins.length > 0,
+      hint: 'After approval',
+    },
+  ] as const
+  const doneCount = steps.filter((item) => item.done).length
 
   async function savePosts(next: CreatorPost[], message: string) {
     writeJson(creatorPostsKey, next)
@@ -128,12 +186,14 @@ export function CreatorGrowthPanel({
       return
     }
     if (!destination || !isHttpsUrl(destination)) {
-      setNote('Connect & verify your website first (below). Pin taps send buyers to your site — like Pinterest.')
+      setNote('Connect & verify your website first. Pin taps send buyers to your site.')
+      setTab('website')
       return
     }
     const linkedVerified = mineSites.some((site) => isWebsiteVerified(site) && site.url === destination)
     if (!linkedVerified && destination !== verifiedSite?.url) {
       setNote('Use your verified connected website as the pin destination so traffic is trusted.')
+      setTab('website')
       return
     }
     const row: CreatorPost = {
@@ -155,7 +215,7 @@ export function CreatorGrowthPanel({
     const others = posts.filter((item) => item.id !== row.id)
     await savePosts(
       [row, ...others],
-      'Home pin submitted. After approval, taps open your website (Pinterest-style traffic).',
+      'Home pin submitted. After approval, taps open your website.',
     )
     setHomeTitle('')
     setHomeDescription('')
@@ -193,8 +253,12 @@ export function CreatorGrowthPanel({
       createdAt: new Date().toISOString(),
     }
     await saveSites(
-      [row, ...mineSites.filter((item) => item.id !== row.id), ...sites.filter((item) => item.ownerEmail !== email.trim().toLowerCase())],
-      'Website saved — verify ownership next.',
+      [
+        row,
+        ...mineSites.filter((item) => item.id !== row.id),
+        ...sites.filter((item) => item.ownerEmail !== email.trim().toLowerCase()),
+      ],
+      'Website saved — copy the verification code and check ownership next.',
     )
     setSiteName('')
     setSiteUrl('')
@@ -214,7 +278,8 @@ export function CreatorGrowthPanel({
     const next = sites.map((item) =>
       item.id === site.id ? { ...item, verifiedAt: new Date().toISOString() } : item,
     )
-    await saveSites(next, 'Website verified.')
+    await saveSites(next, 'Website verified — you can create Home pins now.')
+    setTab('pins')
   }
 
   async function queueExternalPinDraft() {
@@ -223,7 +288,7 @@ export function CreatorGrowthPanel({
       return
     }
     if (!pinTitle.trim() || !isHttpsUrl(pinImage) || !isHttpsUrl(pinDest)) {
-      setNote('External Pin draft needs title plus https image and destination URL.')
+      setNote('External draft needs title plus https image and destination URL.')
       return
     }
     const draft: PinterestPinDraft = {
@@ -240,255 +305,442 @@ export function CreatorGrowthPanel({
     const current = cleanPinterestQueue(readJson(pinterestQueueKey, emptyPinterestQueue))
     writeJson(pinterestQueueKey, [draft, ...current])
     void pushDocument(pinterestQueueKey, [draft, ...current])
-    setNote('External Pinterest draft saved (not auto-published).')
+    setNote('External draft saved (not auto-published).')
     setPinTitle('')
     setPinDescription('')
     setPinImage('')
     setPinDest('')
   }
 
-  const websiteBlock = (
-    <>
-      <h3 className="subhead">1. Connect your website (required for pin traffic)</h3>
-      <p className="lede tight">
-        Add your HTTPS site and verify ownership. Approved Home pins send buyers to this URL when they tap the pin.
-      </p>
-      <label className="field">
-        <span>Website name</span>
-        <input value={siteName} onChange={(e) => setSiteName(e.target.value)} />
-      </label>
-      <label className="field">
-        <span>HTTPS URL</span>
-        <input value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} placeholder="https://" />
-      </label>
-      <label className="field">
-        <span>Category</span>
-        <input value={siteCategory} onChange={(e) => setSiteCategory(e.target.value)} />
-      </label>
-      <label className="field">
-        <span>Description</span>
-        <textarea value={siteDescription} onChange={(e) => setSiteDescription(e.target.value)} rows={2} />
-      </label>
-      <label className="field">
-        <span>Verification method</span>
-        <select value={method} onChange={(e) => setMethod(e.target.value as 'meta' | 'dns')}>
-          <option value="meta">HTML meta tag</option>
-          <option value="dns">DNS TXT</option>
-        </select>
-      </label>
-      <button type="button" className="btn" onClick={() => void addWebsite()}>
-        Save website
-      </button>
-      <ul className="desk-list" style={{ marginTop: 12 }}>
-        {mineSites.map((site) => (
-          <li key={site.id} className="desk-list-row">
-            <div>
-              <strong>
-                {site.name} {site.verifiedAt ? '· verified' : '· unverified'}
-              </strong>
-              <p className="lede tight">{site.url}</p>
-              {!site.verifiedAt ? (
-                <p className="lede tight">
-                  {site.verifyMethod === 'meta'
-                    ? metaVerificationTag(site.verifyToken)
-                    : dnsVerificationRecord(site.verifyToken)}
-                </p>
-              ) : null}
-            </div>
-            {!site.verifiedAt ? (
-              <button type="button" className="text-btn" onClick={() => void runVerify(site)}>
-                Check verification
-              </button>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-    </>
-  )
+  const tabs: { id: GrowthTab; label: string }[] = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'website', label: 'Website' },
+    { id: 'pins', label: 'Home pins' },
+    { id: 'analytics', label: 'Analytics' },
+    { id: 'drafts', label: 'Drafts' },
+  ]
 
   return (
-    <div className="creator-growth">
-      <h2 className="subhead">Traffic, pins & analytics</h2>
-      <p className="lede tight">
-        Connect your website → publish Home pins → buyers tap pins and land on your site. Fair Discover rotation. RGM
-        design stays original — we do not copy other brands. Traffic is never guaranteed.
-      </p>
+    <div className="creator-growth growth-studio">
+      <header className="growth-hero">
+        <div>
+          <p className="growth-kicker">Creator growth studio</p>
+          <h2 className="subhead">Traffic tools</h2>
+          <p className="lede tight">
+            Connect your site, publish Home pins, and send buyers to your website. Fair Discover rotation — traffic is
+            never guaranteed.
+          </p>
+        </div>
+        <div className="growth-progress" aria-label={`Setup ${doneCount} of ${steps.length} complete`}>
+          <strong>
+            {doneCount}/{steps.length}
+          </strong>
+          <span>setup</span>
+        </div>
+      </header>
 
-      {websiteBlock}
+      <ol className="growth-checklist">
+        {steps.map((step, index) => (
+          <li key={step.id} className={step.done ? 'done' : ''}>
+            <span className="growth-step-num">{step.done ? '✓' : index + 1}</span>
+            <div>
+              <strong>{step.label}</strong>
+              <span>{step.hint}</span>
+            </div>
+          </li>
+        ))}
+      </ol>
 
-      <h3 className="subhead">2. Create Home pin (shows on Home after approval)</h3>
-      <p className="lede tight">
-        Upload an original pin image. After desk approval it appears on Home Discover. Tap opens{' '}
-        <strong>your verified website</strong>.
-      </p>
-      {verifiedSite ? (
-        <p className="lede tight">
-          Destination website: <strong>{verifiedSite.url}</strong>
-        </p>
-      ) : (
-        <p className="warn">No verified website yet — complete step 1 before submitting pins.</p>
-      )}
-      <label className="field">
-        <span>Pin title</span>
-        <input value={homeTitle} onChange={(e) => setHomeTitle(e.target.value)} placeholder="Weekly planner printable" />
-      </label>
-      <label className="field">
-        <span>Short description</span>
-        <textarea value={homeDescription} onChange={(e) => setHomeDescription(e.target.value)} rows={2} />
-      </label>
-      <label className="field">
-        <span>Category</span>
-        <select value={homeCategory} onChange={(e) => setHomeCategory(e.target.value)}>
-          {DISCOVER_CATEGORIES.filter((item) => item !== 'All').map((item) => (
-            <option key={item} value={item}>
-              {item}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="field">
-        <span>Label</span>
-        <select value={homeLabel} onChange={(e) => setHomeLabel(e.target.value as typeof homeLabel)}>
-          <option value="inspiration">inspiration</option>
-          <option value="free">free</option>
-          <option value="premium">premium</option>
-        </select>
-      </label>
-      <label className="field">
-        <span>Image URL</span>
-        <input value={homeImage} onChange={(e) => setHomeImage(e.target.value)} placeholder="https://… or upload below" />
-      </label>
-      <label className="btn" style={{ cursor: busy ? 'wait' : 'pointer', marginBottom: 10 }}>
-        Upload pin image
-        <input
-          className="file-input"
-          type="file"
-          accept="image/*"
-          disabled={busy}
-          onChange={(e) => {
-            const file = e.target.files?.[0]
-            e.target.value = ''
-            void uploadHomeImage(file)
-          }}
-        />
-      </label>
-      <label className="field">
-        <span>RGM product id (optional)</span>
-        <input value={homeProductId} onChange={(e) => setHomeProductId(e.target.value)} placeholder="listing id" />
-      </label>
-      <label className="field">
-        <span>Destination website (defaults to your verified site)</span>
-        <input
-          value={homeWebsite || verifiedSite?.url || ''}
-          onChange={(e) => setHomeWebsite(e.target.value)}
-          placeholder="https://your-site.com"
-        />
-      </label>
-      <button type="button" className="btn" disabled={busy} onClick={() => void submitHomePin()}>
-        Submit Home pin for review
-      </button>
-      {myPosts.length > 0 ? (
-        <ul className="desk-list" style={{ marginTop: 12 }}>
-          {myPosts.slice(0, 12).map((item) => (
-            <li key={item.id} className="desk-list-row">
-              <div>
-                <strong>
-                  {item.title} · {item.status}
-                </strong>
-                <p className="lede tight">
-                  {item.status === 'approved'
-                    ? 'Live on Home Discover'
-                    : item.status === 'pending'
-                      ? 'Waiting for desk approval'
-                      : item.status}
-                </p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      <h3 className="subhead">Your analytics</h3>
-      <div className="chips" role="tablist" aria-label="Analytics range">
-        {(['today', '7d', '30d', '90d'] as AnalyticsRange[]).map((item) => (
-          <button key={item} type="button" className={range === item ? 'on' : ''} onClick={() => setRange(item)}>
-            {item === 'today' ? 'Today' : item === '7d' ? 'Last 7 days' : item === '30d' ? 'Last 30 days' : 'Last 90 days'}
+      <div className="growth-tabs" role="tablist" aria-label="Growth tools">
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === item.id}
+            className={tab === item.id ? 'on' : ''}
+            onClick={() => setTab(item.id)}
+          >
+            {item.label}
           </button>
         ))}
       </div>
-      <div className="stat-grid">
-        <div>
-          <strong>{totals.impressions}</strong>
-          <span>Impressions</span>
-        </div>
-        <div>
-          <strong>{totals.views}</strong>
-          <span>Views</span>
-        </div>
-        <div>
-          <strong>{totals.saves}</strong>
-          <span>Saves</span>
-        </div>
-        <div>
-          <strong>{totals.productClicks}</strong>
-          <span>Product visits</span>
-        </div>
-        <div>
-          <strong>{totals.websiteClicks}</strong>
-          <span>Website clicks</span>
-        </div>
-        <div>
-          <strong>{totals.videoViews}</strong>
-          <span>Video views</span>
-        </div>
-        <div>
-          <strong>{totals.freeDownloads}</strong>
-          <span>Free downloads</span>
-        </div>
-        <div>
-          <strong>{totals.marketplaceClicks}</strong>
-          <span>Marketplace clicks</span>
-        </div>
-      </div>
-      <p className="lede tight">Numbers update when people see/save your Home pins or click through. Bot spam is filtered.</p>
 
-      <h3 className="subhead">External Pinterest draft (optional)</h3>
-      <p className="lede tight">Separate from Home pins. Draft only — not marked published without official API success.</p>
-      <label className="field">
-        <span>Pin title</span>
-        <input value={pinTitle} onChange={(e) => setPinTitle(e.target.value)} />
-      </label>
-      <label className="field">
-        <span>Description</span>
-        <textarea value={pinDescription} onChange={(e) => setPinDescription(e.target.value)} rows={2} />
-      </label>
-      <label className="field">
-        <span>Image https (2:3 preferred)</span>
-        <input value={pinImage} onChange={(e) => setPinImage(e.target.value)} />
-      </label>
-      <label className="field">
-        <span>Destination URL</span>
-        <input value={pinDest} onChange={(e) => setPinDest(e.target.value)} placeholder="https://royalgrandmarket.com/…" />
-      </label>
-      <button type="button" className="btn" onClick={() => void queueExternalPinDraft()}>
-        Save external Pin draft
-      </button>
-      {myPinDrafts.length > 0 ? (
-        <ul className="desk-list" style={{ marginTop: 12 }}>
-          {myPinDrafts.slice(0, 6).map((pin) => (
-            <li key={pin.id} className="desk-list-row">
-              <div>
-                <strong>
-                  {pin.title} · {pin.status}
-                </strong>
-                <p className="lede tight">{pin.destinationUrl}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
+      {note ? (
+        <p className="growth-note" role="status">
+          {note}
+        </p>
       ) : null}
 
-      {note ? <p className="lede">{note}</p> : null}
+      {tab === 'overview' ? (
+        <section className="growth-panel">
+          <div className="growth-kpi-row">
+            <div>
+              <strong>{totals.websiteClicks}</strong>
+              <span>Website clicks · {range === 'today' ? 'today' : range}</span>
+            </div>
+            <div>
+              <strong>{livePins.length}</strong>
+              <span>Live pins</span>
+            </div>
+            <div>
+              <strong>{pendingPins.length}</strong>
+              <span>In review</span>
+            </div>
+            <div>
+              <strong>{pct(totals.websiteClicks, totals.impressions)}</strong>
+              <span>Click-through</span>
+            </div>
+          </div>
+          <div className="growth-quick">
+            {!verifiedSite ? (
+              <button type="button" className="btn" onClick={() => setTab('website')}>
+                Connect & verify website
+              </button>
+            ) : (
+              <button type="button" className="btn" onClick={() => setTab('pins')}>
+                Create Home pin
+              </button>
+            )}
+            <button type="button" className="text-btn" onClick={() => setTab('analytics')}>
+              Open analytics
+            </button>
+          </div>
+          {verifiedSite ? (
+            <p className="lede tight">
+              Verified destination: <strong>{hostOf(verifiedSite.url)}</strong>
+            </p>
+          ) : (
+            <p className="warn">Verify a website first — pin taps only open trusted destinations.</p>
+          )}
+        </section>
+      ) : null}
+
+      {tab === 'website' ? (
+        <section className="growth-panel">
+          <h3 className="subhead">Connect your website</h3>
+          <p className="lede tight">
+            Buyers who tap your approved Home pin open this HTTPS URL. Verify ownership with a meta tag or DNS TXT.
+          </p>
+          <div className="growth-form-grid">
+            <label className="field">
+              <span>Website name</span>
+              <input value={siteName} onChange={(e) => setSiteName(e.target.value)} placeholder="My planner shop" />
+            </label>
+            <label className="field">
+              <span>HTTPS URL</span>
+              <input value={siteUrl} onChange={(e) => setSiteUrl(e.target.value)} placeholder="https://" />
+            </label>
+            <label className="field">
+              <span>Category</span>
+              <input value={siteCategory} onChange={(e) => setSiteCategory(e.target.value)} />
+            </label>
+            <label className="field">
+              <span>Verification</span>
+              <select value={method} onChange={(e) => setMethod(e.target.value as 'meta' | 'dns')}>
+                <option value="meta">HTML meta tag</option>
+                <option value="dns">DNS TXT</option>
+              </select>
+            </label>
+          </div>
+          <label className="field">
+            <span>Short description</span>
+            <textarea value={siteDescription} onChange={(e) => setSiteDescription(e.target.value)} rows={2} />
+          </label>
+          <button type="button" className="btn" onClick={() => void addWebsite()}>
+            Save website
+          </button>
+
+          <ul className="growth-site-list">
+            {mineSites.map((site) => {
+              const verified = Boolean(site.verifiedAt)
+              const code =
+                site.verifyMethod === 'meta'
+                  ? metaVerificationTag(site.verifyToken)
+                  : dnsVerificationRecord(site.verifyToken)
+              return (
+                <li key={site.id} className={`growth-site-card ${verified ? 'is-verified' : ''}`}>
+                  <div className="growth-site-top">
+                    <div>
+                      <strong>{site.name}</strong>
+                      <p className="lede tight">{site.url}</p>
+                    </div>
+                    <span className={`growth-badge ${verified ? 'ok' : 'wait'}`}>
+                      {verified ? 'Verified' : 'Needs verify'}
+                    </span>
+                  </div>
+                  {!verified ? (
+                    <>
+                      <code className="growth-code">{code}</code>
+                      <div className="growth-site-actions">
+                        <button
+                          type="button"
+                          className="text-btn"
+                          onClick={() =>
+                            void copyText(code).then((ok) => setNote(ok ? 'Verification code copied.' : 'Copy failed.'))
+                          }
+                        >
+                          Copy code
+                        </button>
+                        <button type="button" className="btn" onClick={() => void runVerify(site)}>
+                          Check verification
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="lede tight">Ready for Home pin traffic → {hostOf(site.url)}</p>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+          {mineSites.length === 0 ? <p className="lede tight">No websites yet — add your first HTTPS site above.</p> : null}
+        </section>
+      ) : null}
+
+      {tab === 'pins' ? (
+        <section className="growth-panel">
+          <h3 className="subhead">Create Home pin</h3>
+          <p className="lede tight">
+            After desk approval the pin appears on Home Discover. Tap opens your verified website.
+          </p>
+          {verifiedSite ? (
+            <p className="growth-dest">
+              Destination <strong>{hostOf(verifiedSite.url)}</strong>
+            </p>
+          ) : (
+            <p className="warn">
+              No verified website yet.{' '}
+              <button type="button" className="text-btn" onClick={() => setTab('website')}>
+                Connect website
+              </button>
+            </p>
+          )}
+
+          <div className="growth-pin-compose">
+            <div className="growth-pin-preview" aria-hidden={!homeImage}>
+              {homeImage ? <img src={homeImage} alt="" /> : <span>2:3 preview</span>}
+            </div>
+            <div className="growth-pin-fields">
+              <label className="field">
+                <span>Pin title</span>
+                <input
+                  value={homeTitle}
+                  onChange={(e) => setHomeTitle(e.target.value)}
+                  placeholder="Weekly planner printable"
+                />
+              </label>
+              <label className="field">
+                <span>Short description</span>
+                <textarea value={homeDescription} onChange={(e) => setHomeDescription(e.target.value)} rows={2} />
+              </label>
+              <div className="growth-form-grid">
+                <label className="field">
+                  <span>Category</span>
+                  <select value={homeCategory} onChange={(e) => setHomeCategory(e.target.value)}>
+                    {DISCOVER_CATEGORIES.filter((item) => item !== 'All').map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Label</span>
+                  <select value={homeLabel} onChange={(e) => setHomeLabel(e.target.value as typeof homeLabel)}>
+                    <option value="inspiration">Inspiration</option>
+                    <option value="free">Free</option>
+                    <option value="premium">Premium</option>
+                  </select>
+                </label>
+              </div>
+              <label className="field">
+                <span>Image URL</span>
+                <input
+                  value={homeImage}
+                  onChange={(e) => setHomeImage(e.target.value)}
+                  placeholder="https://… or upload"
+                />
+              </label>
+              <label className="btn growth-upload" style={{ cursor: busy ? 'wait' : 'pointer' }}>
+                Upload pin image
+                <input
+                  className="file-input"
+                  type="file"
+                  accept="image/*"
+                  disabled={busy}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    void uploadHomeImage(file)
+                  }}
+                />
+              </label>
+              <label className="field">
+                <span>RGM product id (optional)</span>
+                <input
+                  value={homeProductId}
+                  onChange={(e) => setHomeProductId(e.target.value)}
+                  placeholder="listing id"
+                />
+              </label>
+              <label className="field">
+                <span>Destination (defaults to verified site)</span>
+                <input
+                  value={homeWebsite || verifiedSite?.url || ''}
+                  onChange={(e) => setHomeWebsite(e.target.value)}
+                  placeholder="https://your-site.com"
+                />
+              </label>
+              <button type="button" className="btn" disabled={busy} onClick={() => void submitHomePin()}>
+                Submit Home pin for review
+              </button>
+            </div>
+          </div>
+
+          {myPosts.length > 0 ? (
+            <ul className="growth-pin-list">
+              {myPosts.slice(0, 12).map((item) => (
+                <li key={item.id}>
+                  <img src={item.imageUrl} alt="" />
+                  <div>
+                    <strong>{item.title}</strong>
+                    <p className="lede tight">
+                      {item.status === 'approved'
+                        ? 'Live on Home Discover'
+                        : item.status === 'pending'
+                          ? 'Waiting for desk approval'
+                          : item.status}
+                      {item.websiteUrl ? ` · ${hostOf(item.websiteUrl)}` : ''}
+                    </p>
+                  </div>
+                  <span className={`growth-badge ${item.status === 'approved' ? 'ok' : 'wait'}`}>{item.status}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+
+      {tab === 'analytics' ? (
+        <section className="growth-panel">
+          <h3 className="subhead">Performance</h3>
+          <div className="chips growth-range" role="tablist" aria-label="Analytics range">
+            {(['today', '7d', '30d', '90d'] as AnalyticsRange[]).map((item) => (
+              <button
+                key={item}
+                type="button"
+                className={range === item ? 'on' : ''}
+                onClick={() => setRange(item)}
+              >
+                {item === 'today'
+                  ? 'Today'
+                  : item === '7d'
+                    ? '7 days'
+                    : item === '30d'
+                      ? '30 days'
+                      : '90 days'}
+              </button>
+            ))}
+          </div>
+          <div className="stat-grid growth-stats">
+            <div>
+              <strong>{totals.impressions}</strong>
+              <span>Impressions</span>
+            </div>
+            <div>
+              <strong>{totals.views}</strong>
+              <span>Views</span>
+            </div>
+            <div>
+              <strong>{totals.saves}</strong>
+              <span>Saves</span>
+            </div>
+            <div>
+              <strong>{totals.websiteClicks}</strong>
+              <span>Website clicks</span>
+            </div>
+            <div>
+              <strong>{totals.productClicks}</strong>
+              <span>Product visits</span>
+            </div>
+            <div>
+              <strong>{totals.marketplaceClicks}</strong>
+              <span>Marketplace clicks</span>
+            </div>
+            <div>
+              <strong>{totals.videoViews}</strong>
+              <span>Video views</span>
+            </div>
+            <div>
+              <strong>{totals.freeDownloads}</strong>
+              <span>Free downloads</span>
+            </div>
+          </div>
+          <div className="growth-rate-row">
+            <div>
+              <strong>{pct(totals.websiteClicks, totals.impressions)}</strong>
+              <span>Site CTR</span>
+            </div>
+            <div>
+              <strong>{pct(totals.saves, totals.impressions)}</strong>
+              <span>Save rate</span>
+            </div>
+            <div>
+              <strong>{pct(totals.productClicks, totals.views || totals.impressions)}</strong>
+              <span>Product CTR</span>
+            </div>
+          </div>
+          <p className="lede tight">Updates when people see, save, or click your pins. Bot spam is filtered.</p>
+        </section>
+      ) : null}
+
+      {tab === 'drafts' ? (
+        <section className="growth-panel">
+          <h3 className="subhead">External pin drafts</h3>
+          <p className="lede tight">
+            Optional drafts for outside publishing tools. Separate from Home pins — never marked published without
+            official API success.
+          </p>
+          <label className="field">
+            <span>Pin title</span>
+            <input value={pinTitle} onChange={(e) => setPinTitle(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Description</span>
+            <textarea value={pinDescription} onChange={(e) => setPinDescription(e.target.value)} rows={2} />
+          </label>
+          <label className="field">
+            <span>Image https (2:3 preferred)</span>
+            <input value={pinImage} onChange={(e) => setPinImage(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Destination URL</span>
+            <input
+              value={pinDest}
+              onChange={(e) => setPinDest(e.target.value)}
+              placeholder="https://royalgrandmarket.com/…"
+            />
+          </label>
+          <button type="button" className="btn" onClick={() => void queueExternalPinDraft()}>
+            Save external draft
+          </button>
+          {myPinDrafts.length > 0 ? (
+            <ul className="desk-list" style={{ marginTop: 12 }}>
+              {myPinDrafts.slice(0, 8).map((pin) => (
+                <li key={pin.id} className="desk-list-row">
+                  <div>
+                    <strong>
+                      {pin.title} · {pin.status}
+                    </strong>
+                    <p className="lede tight">{pin.destinationUrl}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
     </div>
   )
 }
