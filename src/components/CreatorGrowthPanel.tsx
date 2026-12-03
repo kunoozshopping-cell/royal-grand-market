@@ -321,7 +321,7 @@ export function CreatorGrowthPanel({
   ]
 
   return (
-    <div className="creator-growth growth-studio">
+    <div className="creator-growth growth-studio" dir="ltr" lang="en">
       <header className="growth-hero">
         <div>
           <p className="growth-kicker">Creator growth studio</p>

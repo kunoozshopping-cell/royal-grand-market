@@ -2213,6 +2213,10 @@ html[dir="rtl"] .fab-stack { left: 12px; right: auto; }
     linear-gradient(165deg, rgba(255, 247, 239, 0.94), rgba(255, 255, 255, 0.72)),
     rgba(255, 255, 255, 0.55);
   border: 1px solid rgba(139, 58, 68, 0.12);
+  /* Keep English studio copy readable even when the app locale is RTL (Urdu/Arabic). */
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
 }
 .growth-hero {
   display: flex;
@@ -2247,17 +2251,26 @@ html[dir="rtl"] .fab-stack { left: 12px; right: auto; }
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+  direction: ltr;
 }
 .growth-checklist li {
   display: flex;
+  flex-direction: row;
   gap: 8px;
   align-items: flex-start;
   padding: 8px 10px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.65);
   border: 1px solid rgba(26, 21, 18, 0.08);
+  direction: ltr;
+  text-align: left;
 }
 .growth-checklist li.done { border-color: rgba(139, 58, 68, 0.28); background: rgba(139, 58, 68, 0.06); }
+.growth-checklist li > div {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
 .growth-step-num {
   width: 22px;
   height: 22px;
@@ -2274,13 +2287,28 @@ html[dir="rtl"] .fab-stack { left: 12px; right: auto; }
   background: var(--wine, #8b3a44);
   color: #fff7ef;
 }
-.growth-checklist strong { display: block; font-size: 12px; line-height: 1.25; }
-.growth-checklist span { display: block; font-size: 11px; color: var(--muted, #5c534c); }
+.growth-checklist strong { display: block; font-size: 12px; line-height: 1.25; text-align: left; }
+.growth-checklist span { display: block; font-size: 11px; color: var(--muted, #5c534c); text-align: left; }
 .growth-tabs {
   display: flex;
   flex-wrap: wrap;
+  flex-direction: row;
   gap: 6px;
   margin: 0 0 12px;
+  direction: ltr;
+}
+html[dir="rtl"] .growth-studio,
+html[dir="rtl"] .creator-growth {
+  direction: ltr;
+  text-align: left;
+}
+html[dir="rtl"] .growth-tabs,
+html[dir="rtl"] .growth-checklist,
+html[dir="rtl"] .growth-hero,
+html[dir="rtl"] .growth-quick,
+html[dir="rtl"] .growth-site-actions,
+html[dir="rtl"] .growth-pin-compose {
+  direction: ltr;
 }
 .growth-tabs button {
   appearance: none;
