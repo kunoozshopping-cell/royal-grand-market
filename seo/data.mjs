@@ -9,6 +9,7 @@ const DESK_KEYS = [
   'rgm-seller-holds',
   'rgm-copyright',
   'rgm-listing-redirects',
+  'rgm-amazon-affiliate',
 ]
 
 const SAMPLE_IDS = new Set([

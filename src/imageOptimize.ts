@@ -66,6 +66,9 @@ export async function optimizeThumbnail(source: Blob): Promise<OptimizedThumb> {
 }
 
 /** Optimize then upload with long cache + unique file name. */
+/** Pinterest-ready vertical frame hint (2:3). Callers can pad/crop before upload. */
+export const PIN_ASPECT = { width: 1000, height: 1500 } as const
+
 export async function uploadOptimizedThumbnail(folderStem: string, source: Blob) {
   const optimized = await optimizeThumbnail(source)
   const path = thumbnailObjectPath(folderStem, optimized.ext)

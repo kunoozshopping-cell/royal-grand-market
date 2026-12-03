@@ -126,6 +126,31 @@
       "destination": "/app.html"
     },
     {
+      "source": "/affiliate",
+      "destination": "/api/render-404?affiliate=1"
+    },
+    {
+      "source": "/affiliate/",
+      "destination": "/api/render-404?affiliate=1"
+    },
+    {
+      "source": "/affiliate/:id",
+      "destination": "/api/render-404?affiliateId=:id"
+    },
+    {
+      "source": "/free",
+      "destination": "/api/render-404?free=1"
+    },
+    {
+      "source": "/free/",
+      "destination": "/api/render-404?free=1"
+    },
+    {
+      "source": "/free/:slug",
+      "destination": "/api/render-404?freeSlug=:slug"
+    },
+
+    {
       "source": "/about",
       "destination": "/api/render-404?slug=about"
     },
@@ -155,7 +180,7 @@
     },
     {
       "source": "/@:handle",
-      "destination": "/app.html"
+      "destination": "/api/render-404?creator=:handle"
     },
     {
       "source": "/admin",

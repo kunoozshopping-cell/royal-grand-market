@@ -30,6 +30,12 @@ const ShopScreen = lazy(() => import('./components/ShopScreen').then((mod) => ({
 const ShortsScreen = lazy(() => import('./components/ShortsScreen').then((mod) => ({ default: mod.ShortsScreen })))
 const LongScreen = lazy(() => import('./components/LongScreen').then((mod) => ({ default: mod.LongScreen })))
 const ProfileScreen = lazy(() => import('./components/ProfileScreen').then((mod) => ({ default: mod.ProfileScreen })))
+const AffiliateScreen = lazy(() =>
+  import('./components/AffiliateScreen').then((mod) => ({ default: mod.AffiliateScreen })),
+)
+const FreeLibraryScreen = lazy(() =>
+  import('./components/FreeLibraryScreen').then((mod) => ({ default: mod.FreeLibraryScreen })),
+)
 
 function ScreenWait({ label }: { label: string }) {
   return <div className="boot-wait">Loading {label}…</div>
@@ -48,6 +54,12 @@ function sharePath() {
   if (channel) return { kind: 'channel' as const, slug: decodeURIComponent(channel[1]) }
   const item = path.match(/^\/item\/([^/]+)\/?$/)
   if (item) return { kind: 'item' as const, slug: decodeURIComponent(item[1]) }
+  if (path === '/affiliate' || path === '/affiliate/') return { kind: 'affiliate' as const, slug: '' }
+  const affiliateItem = path.match(/^\/affiliate\/([^/]+)\/?$/)
+  if (affiliateItem) return { kind: 'affiliate' as const, slug: decodeURIComponent(affiliateItem[1]) }
+  if (path === '/free' || path === '/free/') return { kind: 'free' as const, slug: '' }
+  const freeItem = path.match(/^\/free\/([^/]+)\/?$/)
+  if (freeItem) return { kind: 'free' as const, slug: decodeURIComponent(freeItem[1]) }
   return null
 }
 
@@ -59,8 +71,12 @@ export default function App() {
       ? 'shop'
       : shared?.kind === 'channel'
         ? 'long'
-        : 'home',
+        : shared?.kind === 'affiliate'
+          ? 'affiliate'
+          : 'home',
   )
+  const [freeOpen, setFreeOpen] = useState(shared?.kind === 'free')
+  const [freeFocus, setFreeFocus] = useState(shared?.kind === 'free' ? shared.slug : '')
   const [seen, setSeen] = useState(() => new Set<Tab>([tab]))
   useEffect(() => {
     // Prefetch Buy after first paint so home does not compete for bandwidth.
@@ -92,8 +108,21 @@ export default function App() {
         setTab('shop')
         return
       }
+      if (next?.kind === 'affiliate') {
+        setFreeOpen(false)
+        setTab('affiliate')
+        return
+      }
+      if (next?.kind === 'free') {
+        setFreeOpen(true)
+        setFreeFocus(next.slug)
+        setTab('home')
+        return
+      }
       if (window.location.pathname === '/' || window.location.pathname === '') {
         setTemplateId(null)
+        setFreeOpen(false)
+        setFreeFocus('')
       }
     }
     window.addEventListener('popstate', onPop)
@@ -334,6 +363,7 @@ export default function App() {
         <p className="deck">Templates with a price. Films in two lengths. A seller studio, with promotion beside it.</p>
         <div className="stage-points">
           <span>Home</span>
+          <span>Affiliate</span>
           <span>Shorts</span>
           <span>Long</span>
           <span>Buy</span>
@@ -348,14 +378,21 @@ export default function App() {
         <main className="phone-body">
           <ErrorBoundary label="Home">
           <HomeScreen
-            hidden={tab !== 'home'}
+            hidden={tab !== 'home' || freeOpen}
             saved={saved}
             onToggleSave={toggleSave}
             onOpenTemplate={openTemplate}
             onShop={() => {
+              setFreeOpen(false)
               setTemplateId(null)
               setShopQuery('')
               setTab('shop')
+            }}
+            onOpenFree={() => {
+              setFreeOpen(true)
+              setFreeFocus('')
+              setTab('home')
+              window.history.pushState({}, '', '/free')
             }}
             onOpenShop={openShop}
             onOpenSeller={() => {
@@ -363,6 +400,7 @@ export default function App() {
                 openAuth('seller')
                 return
               }
+              setFreeOpen(false)
               setTab('profile')
               setSellerAsk((value) => value + 1)
             }}
@@ -373,6 +411,28 @@ export default function App() {
             onNeedAccount={() => openAuth('stay')}
           />
           </ErrorBoundary>
+          {freeOpen && (
+          <ErrorBoundary label="Free library">
+          <Suspense fallback={<ScreenWait label="Free library" />}>
+          <FreeLibraryScreen
+            hidden={false}
+            focusSlug={freeFocus}
+            signedIn={Boolean(account)}
+            onNeedAccount={() => openAuth('stay')}
+          />
+          </Suspense>
+          </ErrorBoundary>
+          )}
+          {seen.has('affiliate') && (
+          <ErrorBoundary label="Affiliate">
+          <Suspense fallback={<ScreenWait label="Affiliate" />}>
+          <AffiliateScreen
+            hidden={tab !== 'affiliate'}
+            focusId={shared?.kind === 'affiliate' ? shared.slug : ''}
+          />
+          </Suspense>
+          </ErrorBoundary>
+          )}
           {seen.has('shorts') && (
           <ErrorBoundary label="Shorts">
           <Suspense fallback={<ScreenWait label="Shorts" />}>
@@ -519,12 +579,24 @@ export default function App() {
             tab={tab}
             dark={tab === 'shorts'}
             onChange={(next) => {
+              setFreeOpen(false)
+              setFreeFocus('')
               setTab(next)
               if (next === 'shop') {
                 setTemplateId(null)
                 setShopVisit((value) => value + 1)
               }
               if (next === 'long') setWatchId(null)
+              if (next === 'affiliate') {
+                if (!window.location.pathname.startsWith('/affiliate')) {
+                  window.history.pushState(null, '', '/affiliate')
+                }
+              } else if (
+                window.location.pathname.startsWith('/affiliate') ||
+                window.location.pathname.startsWith('/free')
+              ) {
+                window.history.replaceState(null, '', '/')
+              }
             }}
           />
         <div className="fab-stack">

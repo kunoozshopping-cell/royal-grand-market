@@ -1,10 +1,11 @@
 import { t, useBuyerLocale } from '../buyerLocale'
 import { Icon, type IconName } from './ui'
 
-export type Tab = 'home' | 'shorts' | 'long' | 'shop' | 'profile'
+export type Tab = 'home' | 'affiliate' | 'shorts' | 'long' | 'shop' | 'profile'
 
 const items: { id: Tab; labelKey: string; icon: IconName }[] = [
   { id: 'home', labelKey: 'nav.home', icon: 'home' },
+  { id: 'affiliate', labelKey: 'nav.affiliate', icon: 'layers' },
   { id: 'shorts', labelKey: 'nav.shorts', icon: 'short' },
   { id: 'long', labelKey: 'nav.long', icon: 'long' },
   { id: 'shop', labelKey: 'nav.shop', icon: 'bag' },

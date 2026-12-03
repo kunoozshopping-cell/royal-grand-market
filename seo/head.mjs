@@ -284,6 +284,7 @@ export function homeHead() {
     'https://images.unsplash.com/photo-1529333166437-7750a6dd5a70?auto=format&fit=crop&w=1200&h=750&q=70&fm=webp'
   return `    <title>${esc(title)}</title>
     <meta name="description" content="${esc(description)}" />
+    <meta name="p:domain_verify" content="f30bca7bd6d72ceb64027d5cf4ea43f4" />
     <link rel="canonical" href="${esc(url)}" />
 ${metaRobots()}
     <link rel="preload" as="image" href="${esc(hero)}" fetchpriority="high" type="image/webp" />
@@ -318,6 +319,177 @@ ${metaRobots()}
     <meta property="og:url" content="${esc(url)}" />
     <meta property="og:image" content="${esc(DEFAULT_IMAGE)}" />
 ${twitterBlock(title, description, DEFAULT_IMAGE)}`
+}
+
+export function freeLibraryHubHead() {
+  const title = 'Free Digital Library | Royal Grand Market'
+  const description = seoText(
+    'Original free planners, printables, and templates from Royal Grand Market. Genuine free downloads with clear licenses.',
+    155,
+  )
+  const url = `${ORIGIN}/free`
+  return `    <title>${esc(title)}</title>
+    <meta name="description" content="${esc(description)}" />
+    <link rel="canonical" href="${esc(url)}" />
+${metaRobots()}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="${esc(SITE)}" />
+    <meta property="og:title" content="${esc(title)}" />
+    <meta property="og:description" content="${esc(description)}" />
+    <meta property="og:url" content="${esc(url)}" />
+    <meta property="og:image" content="${esc(DEFAULT_IMAGE)}" />
+${twitterBlock(title, description, DEFAULT_IMAGE)}`
+}
+
+export function freeLibraryCategoryHead(categoryName, categorySlug, count) {
+  const title = `${categoryName} free downloads | Royal Grand Market`
+  const description = seoText(
+    `Browse ${count} free ${categoryName.toLowerCase()} on Royal Grand Market. Original files with clear usage licenses.`,
+    155,
+  )
+  const url = `${ORIGIN}/free/${encodeURIComponent(categorySlug)}`
+  const indexable = Number(count) > 0
+  return `    <title>${esc(title)}</title>
+    <meta name="description" content="${esc(description)}" />
+    <link rel="canonical" href="${esc(url)}" />
+${metaRobots(indexable)}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="${esc(SITE)}" />
+    <meta property="og:title" content="${esc(title)}" />
+    <meta property="og:description" content="${esc(description)}" />
+    <meta property="og:url" content="${esc(url)}" />
+    <meta property="og:image" content="${esc(DEFAULT_IMAGE)}" />
+${twitterBlock(title, description, DEFAULT_IMAGE)}`
+}
+
+export function freeResourceHead(resource) {
+  const title = resource.seoTitle || `${resource.title} (Free) | Royal Grand Market`
+  const description = seoText(
+    resource.seoDescription ||
+      `${resource.description || resource.title} Free ${resource.format || 'digital'} download. ${resource.license || ''}`.trim(),
+    155,
+  )
+  const url = `${ORIGIN}/free/${encodeURIComponent(resource.slug || resource.id)}`
+  const image = resource.image || DEFAULT_IMAGE
+  return `    <title>${esc(title)}</title>
+    <meta name="description" content="${esc(description)}" />
+    <link rel="canonical" href="${esc(url)}" />
+${metaRobots()}
+    <meta property="og:type" content="product" />
+    <meta property="og:site_name" content="${esc(SITE)}" />
+    <meta property="og:title" content="${esc(title)}" />
+    <meta property="og:description" content="${esc(description)}" />
+    <meta property="og:url" content="${esc(url)}" />
+    <meta property="og:image" content="${esc(image)}" />
+    <meta property="og:image:width" content="1000" />
+    <meta property="og:image:height" content="1500" />
+${twitterBlock(title, description, image)}
+    <script type="application/ld+json">${JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: resource.title,
+      description,
+      image: resource.image || undefined,
+      category: resource.category,
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+        availability: 'https://schema.org/InStock',
+        url,
+      },
+    })}</script>`
+}
+
+export function creatorProfileHead(profile) {
+  const handle = String(profile.handle || '').replace(/^@/, '')
+  const title = `${profile.name || handle} (@${handle}) | Royal Grand Market`
+  const description = seoText(
+    profile.bio || `Creator profile for @${handle} on Royal Grand Market — digital products, posts, and videos.`,
+    155,
+  )
+  const url = `${ORIGIN}/@${encodeURIComponent(handle)}`
+  const indexable = Boolean(profile.indexable)
+  const image = profile.image || DEFAULT_IMAGE
+  return `    <title>${esc(title)}</title>
+    <meta name="description" content="${esc(description)}" />
+    <link rel="canonical" href="${esc(url)}" />
+${metaRobots(indexable)}
+    <meta property="og:type" content="profile" />
+    <meta property="og:site_name" content="${esc(SITE)}" />
+    <meta property="og:title" content="${esc(title)}" />
+    <meta property="og:description" content="${esc(description)}" />
+    <meta property="og:url" content="${esc(url)}" />
+    <meta property="og:image" content="${esc(image)}" />
+${twitterBlock(title, description, image)}
+    <script type="application/ld+json">${JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'ProfilePage',
+      mainEntity: {
+        '@type': 'Person',
+        name: profile.name || handle,
+        alternateName: `@${handle}`,
+        description: profile.bio || undefined,
+        image: profile.image || undefined,
+        url,
+      },
+    })}</script>`
+}
+
+export function affiliateHubHead() {
+  const title = 'Affiliate picks | Royal Grand Market'
+  const description = seoText(
+    'Curated Amazon physical products for kitchen, home, and digital creators. As an Amazon Associate I earn from qualifying purchases.',
+    155,
+  )
+  const url = `${ORIGIN}/affiliate`
+  return `    <title>${esc(title)}</title>
+    <meta name="description" content="${esc(description)}" />
+    <link rel="canonical" href="${esc(url)}" />
+${metaRobots()}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="${esc(SITE)}" />
+    <meta property="og:title" content="${esc(title)}" />
+    <meta property="og:description" content="${esc(description)}" />
+    <meta property="og:url" content="${esc(url)}" />
+    <meta property="og:image" content="${esc(DEFAULT_IMAGE)}" />
+${twitterBlock(title, description, DEFAULT_IMAGE)}`
+}
+
+export function affiliateProductHead(product) {
+  const title = `${product.title} | Amazon pick | Royal Grand Market`
+  const description = seoText(
+    `${product.blurb || product.title} Physical product on Amazon. RGM digital downloads stay on the Buy tab.`,
+    155,
+  )
+  const url = `${ORIGIN}/affiliate/${encodeURIComponent(product.id)}`
+  const image = product.image || DEFAULT_IMAGE
+  return `    <title>${esc(title)}</title>
+    <meta name="description" content="${esc(description)}" />
+    <link rel="canonical" href="${esc(url)}" />
+${metaRobots()}
+    <meta property="og:type" content="product" />
+    <meta property="og:site_name" content="${esc(SITE)}" />
+    <meta property="og:title" content="${esc(title)}" />
+    <meta property="og:description" content="${esc(description)}" />
+    <meta property="og:url" content="${esc(url)}" />
+    <meta property="og:image" content="${esc(image)}" />
+${twitterBlock(title, description, image)}
+    <script type="application/ld+json">${JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: product.title,
+      description,
+      image: product.image || undefined,
+      brand: { '@type': 'Brand', name: 'Amazon' },
+      category: product.category || 'Amazon',
+      offers: {
+        '@type': 'Offer',
+        url: product.amazonUrl,
+        availability: 'https://schema.org/InStock',
+        seller: { '@type': 'Organization', name: 'Amazon' },
+      },
+    })}</script>`
 }
 
 export { categoryBySlug, CATEGORIES, productTitleText as listingTitle, productDescriptionText as listingDescription }

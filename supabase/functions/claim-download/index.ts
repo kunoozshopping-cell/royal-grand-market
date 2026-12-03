@@ -5,7 +5,7 @@ const cors = {
   'Access-Control-Expose-Headers': 'Content-Disposition, Content-Type',
 }
 
-const DESK_KEYS = ['rgm-seller-listings', 'rgm-official-assets']
+const DESK_KEYS = ['rgm-seller-listings', 'rgm-official-assets', 'rgm-free-resources']
 
 type ListingHit = {
   id: string
@@ -173,6 +173,19 @@ async function userFrom(url: string, anon: string, request: Request) {
   return payload.id ? { id: payload.id, email: payload.email || '' } : null
 }
 
+function payloadRows(payload: unknown): Record<string, unknown>[] {
+  if (Array.isArray(payload)) {
+    return payload.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+  }
+  if (payload && typeof payload === 'object') {
+    const resources = (payload as { resources?: unknown }).resources
+    if (Array.isArray(resources)) {
+      return resources.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    }
+  }
+  return []
+}
+
 async function findListing(url: string, key: string, listingId: string): Promise<ListingHit | null> {
   for (const deskKey of DESK_KEYS) {
     const response = await fetch(`${url}/rest/v1/desk_documents?key=eq.${encodeURIComponent(deskKey)}&select=payload`, {
@@ -180,21 +193,21 @@ async function findListing(url: string, key: string, listingId: string): Promise
     })
     if (!response.ok) continue
     const rows = (await response.json()) as { payload?: unknown }[]
-    const payload = rows[0]?.payload
-    if (!Array.isArray(payload)) continue
-    const found = payload.find((item) => item && typeof item === 'object' && (item as { id?: string }).id === listingId) as Record<string, unknown> | undefined
+    const list = payloadRows(rows[0]?.payload)
+    const found = list.find((item) => asText(item.id) === listingId)
     if (!found) continue
     const files = asText(found.files)
     const fileUrl = asText(found.fileUrl) || (/^https:\/\//i.test(files) ? files : '')
     const fileName = asText(found.fileName) || asText(found.files) || asText(found.title)
     const category = asText(found.category) || asText(found.market)
+    const freeShelf = deskKey === 'rgm-free-resources'
     return {
       id: listingId,
       title: asText(found.title) || 'RGM file',
-      seller: asText(found.seller) || 'RGM Official',
+      seller: asText(found.seller) || (freeShelf ? 'RGM Free Library' : 'RGM Official'),
       fileUrl,
       fileName,
-      price: asPrice(found.price),
+      price: freeShelf ? 0 : asPrice(found.price),
       cover: asText(found.image) || (Array.isArray(found.thumbs) ? asText(found.thumbs[0]) : '') || asText(found.thumbnailUrl),
       kind: isVideoName(fileName, fileUrl, category) ? 'video' : 'file',
     }

@@ -227,4 +227,154 @@ export function homeBody(items) {
 ${siteFooterHtml()}`
 }
 
+export function freeLibraryHubBody(resources) {
+  const rows = (Array.isArray(resources) ? resources : [])
+    .map(
+      (item) => `<li>
+      <a href="/free/${esc(item.slug || item.id)}">${esc(item.title)}</a>
+      ${item.category ? ` · ${esc(item.category)}` : ''}
+      ${item.format ? ` · ${esc(item.format)}` : ''}
+    </li>`,
+    )
+    .join('\n    ')
+  return `<main class="seo-fallback">
+  <nav aria-label="Breadcrumb"><a href="/">Home</a> › <span>Free Digital Library</span></nav>
+  <h1>Free Digital Library</h1>
+  <p>Original free planners, printables, and templates. Sign in on the site to download securely.</p>
+  <h2>Published free resources</h2>
+  <ul>
+    ${rows || '<li>Free resources will appear here when published from the RGM desk.</li>'}
+  </ul>
+  <p><a href="/">Home</a> · <a href="/c/planners-trackers">Planners</a></p>
+</main>
+${siteFooterHtml()}`
+}
+
+export function freeLibraryCategoryBody(categoryName, categorySlug, resources) {
+  const rows = (Array.isArray(resources) ? resources : [])
+    .map((item) => `<li><a href="/free/${esc(item.slug || item.id)}">${esc(item.title)}</a></li>`)
+    .join('\n    ')
+  return `<main class="seo-fallback">
+  <nav aria-label="Breadcrumb">
+    <a href="/">Home</a> ›
+    <a href="/free">Free Digital Library</a> ›
+    <span>${esc(categoryName)}</span>
+  </nav>
+  <h1>${esc(categoryName)}</h1>
+  <p>Free ${esc(categoryName.toLowerCase())} on Royal Grand Market.</p>
+  <ul>
+    ${rows || '<li>No free files in this category yet.</li>'}
+  </ul>
+  <p><a href="/free">All free resources</a></p>
+</main>
+${siteFooterHtml()}`
+}
+
+export function freeResourceBody(resource, related = []) {
+  const image = resource.image
+    ? `<img src="${esc(resource.image)}" alt="${esc(resource.title)}" width="1000" height="1500" loading="eager" decoding="async" />`
+    : ''
+  const relatedHtml = (Array.isArray(related) ? related : [])
+    .map((item) => `<li><a href="/free/${esc(item.slug || item.id)}">${esc(item.title)}</a></li>`)
+    .join('\n    ')
+  return `<main class="seo-fallback">
+  <nav aria-label="Breadcrumb">
+    <a href="/">Home</a> ›
+    <a href="/free">Free Digital Library</a> ›
+    <span>${esc(resource.title)}</span>
+  </nav>
+  <h1>${esc(resource.title)}</h1>
+  ${image}
+  <p>${esc(resource.description || resource.title)}</p>
+  <p>Format: ${esc(resource.format || 'Digital file')}${resource.sizeLabel ? ` · Size: ${esc(resource.sizeLabel)}` : ''}</p>
+  <p>License: ${esc(resource.license || 'Personal use only.')}</p>
+  <p><a href="/free/${esc(resource.slug || resource.id)}">Open in Free Library to download</a></p>
+  ${relatedHtml ? `<h2>Related free resources</h2><ul>${relatedHtml}</ul>` : ''}
+  <p><a href="/free">More free resources</a> · <a href="/">Home</a></p>
+</main>
+${siteFooterHtml()}`
+}
+
+export function creatorProfileBody(profile) {
+  const handle = String(profile.handle || '').replace(/^@/, '')
+  const links = []
+  if (profile.website && profile.websiteVerified) {
+    links.push(`<p><a href="${esc(profile.website)}" rel="noopener noreferrer nofollow" target="_blank">Visit website</a></p>`)
+  }
+  const products = (Array.isArray(profile.products) ? profile.products : [])
+    .map((item) => `<li><a href="/item/${esc(item.id)}">${esc(item.title)}</a></li>`)
+    .join('\n    ')
+  const posts = (Array.isArray(profile.posts) ? profile.posts : [])
+    .map((item) => `<li>${esc(item.title)}</li>`)
+    .join('\n    ')
+  return `<main class="seo-fallback">
+  <nav aria-label="Breadcrumb"><a href="/">Home</a> › <span>@${esc(handle)}</span></nav>
+  <h1>${esc(profile.name || handle)}</h1>
+  <p>@${esc(handle)}</p>
+  <p>${esc(profile.bio || 'Creator on Royal Grand Market.')}</p>
+  ${links.join('\n  ')}
+  ${products ? `<h2>Digital products</h2><ul>${products}</ul>` : ''}
+  ${posts ? `<h2>Published posts</h2><ul>${posts}</ul>` : ''}
+  <p><a href="/">Home</a> · <a href="/free">Free library</a></p>
+</main>
+${siteFooterHtml()}`
+}
+
+export function affiliateHubBody(products) {
+  const rows = (Array.isArray(products) ? products : [])
+    .map((item) => {
+      const bullets = (Array.isArray(item.highlights) ? item.highlights : []).slice(0, 3)
+      const bulletHtml = bullets.length
+        ? `<ul>${bullets.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>`
+        : item.blurb
+          ? `<p>${esc(item.blurb)}</p>`
+          : ''
+      return `<li>
+      <a href="/affiliate/${esc(item.id)}">${esc(item.title)}</a>
+      ${item.category ? ` · ${esc(item.category)}` : ''}
+      ${bulletHtml}
+    </li>`
+    })
+    .join('\n    ')
+  return `<main class="seo-fallback">
+  <nav aria-label="Breadcrumb"><a href="/">Home</a> › <span>Affiliate</span></nav>
+  <h1>Affiliate picks</h1>
+  <p>Curated Amazon physical products for kitchen, home, and digital creators. Digital downloads stay on the Buy tab.</p>
+  <p><em>As an Amazon Associate I earn from qualifying purchases.</em></p>
+  <h2>Recommended products</h2>
+  <ul>
+    ${rows || '<li>Affiliate picks will appear here when published from the RGM desk.</li>'}
+  </ul>
+  <p><a href="/">Home</a> · <a href="/c/planners-trackers">Planners</a></p>
+  <p><em>As an Amazon Associate I earn from qualifying purchases.</em></p>
+</main>
+${siteFooterHtml()}`
+}
+
+export function affiliateProductBody(product, buyUrl) {
+  const image = product.image
+    ? `<img src="${esc(product.image)}" alt="${esc(product.title)}" width="800" height="1000" loading="eager" decoding="async" />`
+    : ''
+  const bullets = (Array.isArray(product.highlights) ? product.highlights : []).slice(0, 3)
+  const bulletHtml = bullets.length
+    ? `<ul>${bullets.map((line) => `<li>${esc(line)}</li>`).join('')}</ul>`
+    : ''
+  return `<main class="seo-fallback">
+  <nav aria-label="Breadcrumb">
+    <a href="/">Home</a> ›
+    <a href="/affiliate">Affiliate</a> ›
+    <span>${esc(product.title)}</span>
+  </nav>
+  <h1>${esc(product.title)}</h1>
+  ${image}
+  <p>${esc(product.blurb || `${product.title} — affiliate pick for the RGM community.`)}</p>
+  ${bulletHtml}
+  <p>Category: ${esc(product.category || 'Kitchen')}</p>
+  <p><a href="${esc(buyUrl)}" rel="nofollow sponsored noopener noreferrer" target="_blank">View on Amazon</a></p>
+  <p><em>As an Amazon Associate I earn from qualifying purchases. This is a physical Amazon product — not an RGM digital download.</em></p>
+  <p><a href="/affiliate">More Affiliate picks</a> · <a href="/">Home</a></p>
+</main>
+${siteFooterHtml()}`
+}
+
 export { ORIGIN }

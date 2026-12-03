@@ -1,5 +1,6 @@
 import { ORIGIN } from './config.mjs'
 import { CATEGORIES, marketToSlug, normalizeMarket } from './categories.mjs'
+import { isIndexableListing } from './listingQuality.mjs'
 
 export const INDEXNOW_HOST = 'royalgrandmarket.com'
 export const INDEXNOW_ENDPOINT = 'https://api.indexnow.org/indexnow'
@@ -30,9 +31,14 @@ export function listingNotifyUrls(id, category) {
 }
 
 export function allPublicIndexUrls(items) {
-  const urls = [`${ORIGIN}/`, ...CATEGORIES.map((cat) => `${ORIGIN}/c/${cat.slug}`)]
+  const urls = [
+    `${ORIGIN}/`,
+    `${ORIGIN}/free`,
+    `${ORIGIN}/affiliate`,
+    ...CATEGORIES.map((cat) => `${ORIGIN}/c/${cat.slug}`),
+  ]
   for (const item of Array.isArray(items) ? items : []) {
-    if (!item?.id) continue
+    if (!item?.id || !isIndexableListing(item)) continue
     urls.push(`${ORIGIN}/item/${encodeURIComponent(item.id)}`)
   }
   return filterIndexNowUrls(urls)

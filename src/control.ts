@@ -255,6 +255,8 @@ const mergeDeskKeys = new Set([
   'rgm-house-posts',
   'rgm-house-post-likes',
   'rgm-house-post-comments',
+  'rgm-creator-posts',
+  'rgm-post-saves',
 ])
 
 const pendingKey = 'rgm-pending-rows'

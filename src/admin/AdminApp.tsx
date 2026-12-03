@@ -6,6 +6,12 @@ import { DESK_IDLE_MS, DESK_UNLOCK_STORE } from './deskPath'
 import { uploadPublicFile } from '../mediaSync'
 import { AccountsDesk, AdsDesk, BadgeDesk, ChannelDesk, CopyrightDesk, DashboardDesk, DownloadLogDesk, FeedDesk, NoticeDesk, OfficialDesk, ReportDesk, SellerNotesDesk, ShopDesk, SupportDesk, UpdatesDesk, VideoDesk } from './ops'
 import { AnthropicAgentDesk } from './AnthropicAgentDesk'
+import { AmazonAffiliateDesk } from './AmazonAffiliateDesk'
+import { FreeLibraryDesk } from './FreeLibraryDesk'
+import { DiscoverPostsDesk } from './DiscoverPostsDesk'
+import { amazonAffiliateKey, emptyAmazonShelf, parseAmazonShelf, type AmazonAffiliateShelf } from '../amazonAffiliate'
+import { emptyFreeLibrary, freeLibraryKey, parseFreeLibrary, type FreeLibraryShelf } from '../freeLibrary'
+import { cleanCreatorPosts, creatorPostsKey, emptyCreatorPosts, type CreatorPost } from '../creatorPosts'
 import { YouTubeDesk } from './YouTubeDesk'
 import { bannerLibrary, listings, money, starterBanners, type HomeBanner } from '../data'
 import { dealsKey, starterAds, starterDeals, type Campaign, type Sponsorship } from '../components/CreatorStudio'
@@ -106,6 +112,9 @@ const deskKeys = [
   updatesKey,
   salesKey,
   catalogTaxonomyKey,
+  amazonAffiliateKey,
+  freeLibraryKey,
+  creatorPostsKey,
 ]
 
 type Desk =
@@ -135,6 +144,9 @@ type Desk =
   | 'ads'
   | 'rules'
   | 'anthropic'
+  | 'amazon'
+  | 'freelibrary'
+  | 'discover'
 
 type DeskPayout = {
   id: string
@@ -177,6 +189,9 @@ const nav: { id: Desk; label: string }[] = [
   { id: 'ads', label: 'Client ads' },
   { id: 'rules', label: 'Rules' },
   { id: 'anthropic', label: 'Anthropic AI' },
+  { id: 'amazon', label: 'Affiliate' },
+  { id: 'freelibrary', label: 'Free library' },
+  { id: 'discover', label: 'Discover posts' },
 ]
 
 const payoutStatuses = ['Request submitted', 'Processing', 'Payout completed']
@@ -263,6 +278,9 @@ export function AdminApp() {
   const [ads, setAds] = useDesk<Campaign[]>(adsKey, starterAds)
   const [deals] = useDesk<Sponsorship[]>(dealsKey, starterDeals)
   const [updates, setUpdates] = useDesk<AppUpdate[]>(updatesKey, emptyUpdates)
+  const [amazonShelf, setAmazonShelf] = useDesk<AmazonAffiliateShelf>(amazonAffiliateKey, emptyAmazonShelf)
+  const [freeShelf, setFreeShelf] = useDesk<FreeLibraryShelf>(freeLibraryKey, emptyFreeLibrary)
+  const [discoverPosts, setDiscoverPosts] = useDesk<CreatorPost[]>(creatorPostsKey, emptyCreatorPosts)
   const [session, setSession] = useState(false)
   const [gateNote, setGateNote] = useState('')
   const [query, setQuery] = useState('')
@@ -1151,6 +1169,36 @@ export function AdminApp() {
         )}
 
         {desk === 'anthropic' && <AnthropicAgentDesk />}
+
+        {desk === 'amazon' && (
+          <AmazonAffiliateDesk
+            shelf={parseAmazonShelf(amazonShelf)}
+            onChange={async (next) => {
+              const reason = await setAmazonShelf(next)
+              return typeof reason === 'string' ? reason : ''
+            }}
+          />
+        )}
+
+        {desk === 'freelibrary' && (
+          <FreeLibraryDesk
+            shelf={parseFreeLibrary(freeShelf)}
+            onChange={async (next) => {
+              const reason = await setFreeShelf(next)
+              return typeof reason === 'string' ? reason : ''
+            }}
+          />
+        )}
+
+        {desk === 'discover' && (
+          <DiscoverPostsDesk
+            posts={cleanCreatorPosts(discoverPosts)}
+            onChange={async (next) => {
+              const reason = await setDiscoverPosts(next)
+              return typeof reason === 'string' ? reason : ''
+            }}
+          />
+        )}
       </section>
     </div>
   )

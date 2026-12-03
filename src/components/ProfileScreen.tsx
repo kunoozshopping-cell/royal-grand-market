@@ -28,6 +28,7 @@ import {
   type Campaign,
   type Sponsorship,
 } from './CreatorStudio'
+import { CreatorGrowthPanel } from './CreatorGrowthPanel'
 import { legalPages, loadAccount, saveAccount, type LegalPage, type RgmAccount } from '../legal'
 import { LegalCopy } from './LegalDocument'
 import { changeAccountPassword, lockoutMessage, passwordAccepted } from '../security'
@@ -727,8 +728,8 @@ export function ProfileScreen({
               <span>Name, photo, bio, description</span>
             </button>
             <button type="button" className="menu-row" onClick={() => openPanel('analytics', 'settings')}>
-              <strong>Analytics</strong>
-              <span>{totalViews.toLocaleString()} views</span>
+              <strong>Connect site, Home pins & analytics</strong>
+              <span>Website → pins → your traffic · {totalViews.toLocaleString()} views</span>
             </button>
             <button
               type="button"
@@ -812,15 +813,25 @@ export function ProfileScreen({
       )}
 
       {panel === 'analytics' && (
-        <ChannelAnalytics
-          films={films}
-          applied={applied}
-          onApply={() => {
-            setApplied(true)
-            onToast('Monetization application sent')
-          }}
-          onBack={() => setPanel(hub)}
-        />
+        <>
+          <ChannelAnalytics
+            films={films}
+            applied={applied}
+            onApply={() => {
+              setApplied(true)
+              onToast('Monetization application sent')
+            }}
+            onBack={() => setPanel(hub)}
+          />
+          <CreatorGrowthPanel
+            email={accountEmail || ''}
+            handle={String(handle || name || '')
+              .replace(/^@/, '')
+              .toLowerCase()}
+            displayName={name}
+            signedIn={Boolean(accountEmail)}
+          />
+        </>
       )}
 
       {panel === 'studio' && shop && sellingOpen && (

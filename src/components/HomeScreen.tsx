@@ -9,6 +9,7 @@ import { pushDocument } from '../supabaseClient'
 import { bannerScheduled, officialTemplates, useGovernance } from '../governance'
 import { pageOf, PageBar, usePage } from '../listPage'
 import { useImpressions } from '../templateStats'
+import { DiscoverFeed } from './DiscoverFeed'
 import { BlueTick, Icon, PageH1, Photo } from './ui'
 import { EmailCapture } from './EmailCapture'
 import { t, useBuyerLocale } from '../buyerLocale'
@@ -35,6 +36,7 @@ export function HomeScreen({
   onToggleSave,
   onOpenTemplate,
   onShop,
+  onOpenFree,
   onOpenShop,
   onOpenSeller,
   onBell,
@@ -48,6 +50,7 @@ export function HomeScreen({
   onToggleSave: (id: string) => void
   onOpenTemplate: (id: string) => void
   onShop: () => void
+  onOpenFree?: () => void
   onOpenShop: (name: string) => void
   onOpenSeller: () => void
   onBell: () => void
@@ -241,15 +244,29 @@ export function HomeScreen({
                 <li>{t('hero.point2')}</li>
                 <li>{t('hero.point3')}</li>
               </ul>
-              <button type="button" className="btn-primary buyer-hero-shop" onClick={onShop}>
-                {t('hero.cta')}
-              </button>
+              <div className="buyer-hero-actions">
+                <button type="button" className="btn-primary buyer-hero-shop" onClick={onShop}>
+                  {t('hero.cta')}
+                </button>
+                {onOpenFree ? (
+                  <button type="button" className="text-link" onClick={onOpenFree}>
+                    Free Digital Library
+                  </button>
+                ) : null}
+              </div>
             </div>
             <div className="buyer-hero-media buyer-hero-art">
               <DigitalAssetsArt />
             </div>
           </section>
           {searchField}
+
+          <DiscoverFeed
+            signedIn={signedIn}
+            buyerEmail={buyerEmail}
+            onNeedAccount={() => onNeedAccount?.()}
+            onOpenProduct={onOpenTemplate}
+          />
 
           {housePosts.length > 0 && (
             <>

@@ -87,6 +87,7 @@ export const LANGUAGE_OPTIONS: { code: BuyerLanguage; label: string; dir: 'ltr' 
 const dict: Record<BuyerLanguage, Record<string, string>> = {
   en: {
     'nav.home': 'Home',
+    'nav.affiliate': 'Affiliate',
     'nav.shorts': 'Shorts',
     'nav.long': 'Long',
     'nav.shop': 'Buy',
@@ -113,6 +114,7 @@ const dict: Record<BuyerLanguage, Record<string, string>> = {
   },
   ar: {
     'nav.home': 'الرئيسية',
+    'nav.affiliate': 'Affiliate',
     'nav.shorts': 'شورتس',
     'nav.long': 'فيديو',
     'nav.shop': 'تسوق',
@@ -139,6 +141,7 @@ const dict: Record<BuyerLanguage, Record<string, string>> = {
   },
   ur: {
     'nav.home': 'ہوم',
+    'nav.affiliate': 'Affiliate',
     'nav.shorts': 'شارٹس',
     'nav.long': 'لانگ',
     'nav.shop': 'خریدیں',
@@ -165,6 +168,7 @@ const dict: Record<BuyerLanguage, Record<string, string>> = {
   },
   fr: {
     'nav.home': 'Accueil',
+    'nav.affiliate': 'Affiliate',
     'nav.shorts': 'Shorts',
     'nav.long': 'Long',
     'nav.shop': 'Acheter',
@@ -191,6 +195,7 @@ const dict: Record<BuyerLanguage, Record<string, string>> = {
   },
   es: {
     'nav.home': 'Inicio',
+    'nav.affiliate': 'Affiliate',
     'nav.shorts': 'Shorts',
     'nav.long': 'Largos',
     'nav.shop': 'Comprar',
@@ -217,6 +222,7 @@ const dict: Record<BuyerLanguage, Record<string, string>> = {
   },
   hi: {
     'nav.home': 'होम',
+    'nav.affiliate': 'Affiliate',
     'nav.shorts': 'शॉर्ट्स',
     'nav.long': 'लॉन्ग',
     'nav.shop': 'खरीदें',
