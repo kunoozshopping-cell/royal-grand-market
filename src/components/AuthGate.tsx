@@ -426,11 +426,43 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
 }
 
 export function SellerAccess({ email: accountEmail, onGranted, onCancel }: { email: string; onGranted: (account: RgmAccount) => void; onCancel: () => void }) {
-  const [creating, setCreating] = useState(!accountEmail)
+  const alreadyIn = Boolean(accountEmail.trim())
+  const [creating, setCreating] = useState(!alreadyIn)
   const [email, setEmail] = useState(accountEmail)
   const [password, setPassword] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+
+  function grantLocal(emailValue: string, nextPassword: string, nameHint: string) {
+    const previous = loadAccount()
+    const label = (nameHint || displayName(emailValue, previous?.name || '')).trim()
+    const account: RgmAccount = {
+      name: label,
+      email: emailValue,
+      password: nextPassword || (previous?.email === emailValue ? previous.password : ''),
+      ...(previous?.email === emailValue && previous.referredBy ? { referredBy: previous.referredBy } : {}),
+    }
+    saveAccount(account)
+    onGranted(account)
+  }
+
+  async function continueSignedIn() {
+    const emailValue = accountEmail.trim().toLowerCase()
+    if (!emailLooksUsable(emailValue)) {
+      setNote('Sign in with a real email first.')
+      return
+    }
+    setBusy(true)
+    setNote('')
+    try {
+      const previous = loadAccount()
+      grantLocal(emailValue, previous?.password || '', previous?.name || displayName(emailValue, ''))
+    } catch {
+      setNote('Could not open the seller dashboard. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function openDashboard() {
     const emailValue = email.trim().toLowerCase()
@@ -454,23 +486,18 @@ export function SellerAccess({ email: accountEmail, onGranted, onCancel }: { ema
     }
     setEmail(emailValue)
     setBusy(true)
+    setNote('')
     try {
       const label = displayName(emailValue, '')
       const result = await requestSellerPassword(emailValue, password, label, creating)
       if (!result.ok) {
-        setNote(result.locked ? lockoutMessage : result.message)
+        setNote(result.locked ? lockoutMessage : result.message || 'That did not work. Try again.')
         if (result.message.includes('already has an account')) setCreating(false)
         return
       }
-      const previous = loadAccount()
-      const account: RgmAccount = {
-        name: (result.name || label).trim(),
-        email: emailValue,
-        password,
-        ...(previous?.email === emailValue && previous.referredBy ? { referredBy: previous.referredBy } : {}),
-      }
-      saveAccount(account)
-      onGranted(account)
+      grantLocal(emailValue, password, result.name || label)
+    } catch {
+      setNote('Sign-in did not complete. Check your connection and try again.')
     } finally {
       setBusy(false)
     }
@@ -479,62 +506,86 @@ export function SellerAccess({ email: accountEmail, onGranted, onCancel }: { ema
   return (
     <Overlay>
       <Sheet title="Seller dashboard" onClose={onCancel}>
-        <p className="lede">
-          {creating
-            ? 'Use a real email and a password from any country. No email code. Temporary mail is not accepted.'
-            : accountEmail
-              ? 'The email is already on this account. Add the password.'
-              : 'Add the email and password for this seller account.'}
-        </p>
-        {creating || !accountEmail ? (
-          <label className="field">
-            <span>Email</span>
-            <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" />
-          </label>
+        {alreadyIn && !creating ? (
+          <>
+            <p className="lede">Continue as <strong>{accountEmail}</strong> to open your seller tools.</p>
+            {note && <p className="lede">{note}</p>}
+            <button type="button" className="btn-primary btn-block" disabled={busy} onClick={() => void continueSignedIn()}>
+              {busy ? 'Opening…' : 'Open seller dashboard'}
+            </button>
+            <button
+              type="button"
+              className="btn-line btn-block"
+              disabled={busy}
+              onClick={() => {
+                setCreating(true)
+                setNote('')
+              }}
+            >
+              Use a different email
+            </button>
+          </>
         ) : (
-          <p className="lede tight">{accountEmail}</p>
+          <>
+            <p className="lede">
+              {creating
+                ? 'Use a real email and a password from any country. No email code. Temporary mail is not accepted.'
+                : 'Add the email and password for this seller account.'}
+            </p>
+            <label className="field">
+              <span>Email</span>
+              <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" />
+            </label>
+            <label className="field">
+              <span>Password</span>
+              <input
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoComplete={creating ? 'new-password' : 'current-password'}
+              />
+            </label>
+            {note && <p className="lede">{note}</p>}
+            <button
+              type="button"
+              className="btn-google btn-block"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true)
+                setNote('')
+                void startGoogleSignIn()
+                  .then((result) => {
+                    if (!result.ok) setNote(result.message)
+                    else setNote('Opening Google…')
+                  })
+                  .catch(() => setNote('Google sign-in did not start. Try again.'))
+                  .finally(() => setBusy(false))
+              }}
+            >
+              <span className="btn-google-icon" aria-hidden="true">
+                G
+              </span>
+              Continue with Google
+            </button>
+            <p className="auth-or" aria-hidden="true">
+              or
+            </p>
+            <button type="button" className="btn-primary btn-block" disabled={busy} onClick={() => void openDashboard()}>
+              {busy ? 'Please wait…' : creating ? 'Create account' : 'Login'}
+            </button>
+            <button
+              type="button"
+              className="btn-line btn-block"
+              disabled={busy}
+              onClick={() => {
+                setCreating((value) => !value)
+                setNote('')
+              }}
+            >
+              {creating ? 'Login' : 'Create account'}
+            </button>
+          </>
         )}
-        <label className="field">
-          <span>Password</span>
-          <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={creating ? 'new-password' : 'current-password'} />
-        </label>
-        {note && <p className="lede">{note}</p>}
-        <button
-          type="button"
-          className="btn-google btn-block"
-          disabled={busy}
-          onClick={() => {
-            setBusy(true)
-            void startGoogleSignIn()
-              .then((result) => {
-                if (!result.ok) setNote(result.message)
-                else setNote('Opening Google…')
-              })
-              .finally(() => setBusy(false))
-          }}
-        >
-          <span className="btn-google-icon" aria-hidden="true">
-            G
-          </span>
-          Continue with Google
-        </button>
-        <p className="auth-or" aria-hidden="true">
-          or
-        </p>
-        <button type="button" className="btn-primary btn-block" disabled={busy} onClick={() => void openDashboard()}>
-          {creating ? 'Create account' : 'Open seller dashboard'}
-        </button>
-        <button
-          type="button"
-          className="btn-line btn-block"
-          disabled={busy}
-          onClick={() => {
-            setCreating((value) => !value)
-            setNote('')
-          }}
-        >
-          {creating ? 'Login' : 'Create account'}
-        </button>
       </Sheet>
     </Overlay>
   )

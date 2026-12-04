@@ -1,6 +1,11 @@
 import { loadAccount } from './legal'
 import { authRedirectTo } from './siteUrl'
-import { supabase } from './supabaseClient'
+import { ensureSupabase, supabase as supabaseRef } from './supabaseClient'
+
+/** Always boot the lazy Supabase client before auth calls (import alone stays null). */
+async function authClient() {
+  return (await ensureSupabase()) || supabaseRef
+}
 
 export const lockoutMessage = 'Too many failed attempts. Your account security is locked. Please try again after 12 hours or use Email OTP.'
 
@@ -125,6 +130,7 @@ export async function verifyEmailOtp(email: string, token: string) {
 }
 
 export async function requestSellerOtp() {
+  const supabase = await authClient()
   if (!supabase) return emptyResult('Email security is not connected yet. Run the auth SQL in Supabase.')
   const session = await supabase.auth.getSession()
   const token = session.data.session?.access_token ?? ''
@@ -137,6 +143,7 @@ export async function requestSellerOtp() {
 }
 
 export async function touchAccountSession() {
+  const supabase = await authClient()
   if (!supabase) return emptyResult('')
   const session = await supabase.auth.getSession()
   const token = session.data.session?.access_token ?? ''
@@ -145,6 +152,7 @@ export async function touchAccountSession() {
 }
 
 export async function changeAccountPassword(password: string, current = '', emailHint = '') {
+  const supabase = await authClient()
   if (!supabase) return emptyResult('Email security is not connected yet.')
   if (!passwordAccepted(password)) return emptyResult('Use at least 8 characters, with a letter and a number.')
   const account = loadAccount()
@@ -171,6 +179,7 @@ export async function changeAccountPassword(password: string, current = '', emai
 async function callAuth(body: Record<string, string>, bearer?: string): Promise<AuthResult> {
   const url = import.meta.env.VITE_SUPABASE_URL?.trim() ?? ''
   const anon = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ?? ''
+  const supabase = await authClient()
   if (!url || !anon || !supabase) return emptyResult('Email security is not connected yet.')
   try {
   const response = await fetch(`${url}/functions/v1/auth-security`, {
@@ -224,15 +233,23 @@ async function openPasswordAccount(name: string, email: string, password: string
   const blocked = emailAccountNote(email)
   if (blocked) return emptyResult(blocked)
   const normalized = email.trim().toLowerCase()
+  const supabase = await authClient()
 
   // No Supabase? Still open a local buyer account so free downloads work worldwide.
   if (!supabase) return signedInResult(label)
 
-  const created = await supabase.auth.signUp({
-    email: normalized,
-    password,
-    options: { data: { name: label }, emailRedirectTo: authRedirectTo() },
-  })
+  const created = await withTimeLimit(
+    supabase.auth.signUp({
+      email: normalized,
+      password,
+      options: { data: { name: label }, emailRedirectTo: authRedirectTo() },
+    }),
+    15000,
+  )
+  if (!created) {
+    // Network hang — still open local account so the seller form is not stuck.
+    return signedInResult(label)
+  }
   if (created.error) {
     const message = created.error.message || ''
     if (/already registered|already exists|already been registered/i.test(message)) {
@@ -303,6 +320,7 @@ export async function requestSellerPassword(email: string, password: string, nam
   if (blocked) return emptyResult(blocked)
   const label = accountLabel(normalized, name)
   if (creating) return requestSignup(label, normalized, password)
+  const supabase = await authClient()
   if (!supabase) {
     return localPasswordOk(normalized, password, label) ?? emptyResult('That email or password does not match this account.')
   }
@@ -324,6 +342,7 @@ export async function requestSellerPassword(email: string, password: string, nam
 }
 
 export async function applySignupPassword(password: string, name: string) {
+  const supabase = await authClient()
   if (!supabase) return emptyResult('Email security is not connected yet.')
   const saved = await supabase.auth.updateUser({ password, data: { name } })
   if (saved.error) return emptyResult(saved.error.message || 'The password was not saved.')
@@ -331,6 +350,7 @@ export async function applySignupPassword(password: string, name: string) {
 }
 
 async function directOtp(email: string, missingMessage: string): Promise<AuthResult> {
+  const supabase = await authClient()
   if (!supabase) return emptyResult('Email security is not connected yet.')
   const sent = await supabase.auth.signInWithOtp({
     email: email.trim().toLowerCase(),
@@ -346,6 +366,7 @@ async function directOtp(email: string, missingMessage: string): Promise<AuthRes
 }
 
 async function directVerify(email: string, token: string): Promise<AuthResult> {
+  const supabase = await authClient()
   if (!supabase) return emptyResult('Email security is not connected yet.')
   const normalized = email.trim().toLowerCase()
   const code = token.trim()
