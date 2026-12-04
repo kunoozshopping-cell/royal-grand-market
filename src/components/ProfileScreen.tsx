@@ -2330,7 +2330,7 @@ function ShopPanel({
       setName(shopName)
       if (shopCountry) setCountry(shopCountry)
       setEditing(false)
-      onToast(notice)
+      onToast(creating ? 'Successfully created your account on RGM' : notice)
     })()
   }
 

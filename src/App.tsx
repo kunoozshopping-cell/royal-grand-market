@@ -5,6 +5,7 @@ import { type Uploaded } from './data'
 import { dropFilmFile } from './filmStore'
 import { removeSharedVideo } from './mediaSync'
 import { duplicateUploadIds } from './watchLog'
+import { completeGoogleSessionIfPresent } from './authGoogle'
 import { loadAccount, sessionKey, accountKey, signedInNow, sessionStale, markActive, type RgmAccount } from './legal'
 import { touchAccountSession } from './security'
 import { ensureSupabase } from './supabaseClient'
@@ -223,6 +224,18 @@ export default function App() {
     localStorage.removeItem(sessionKey)
     remoteSignOut()
     setAccount(null)
+  }, [])
+  useEffect(() => {
+    let alive = true
+    void completeGoogleSessionIfPresent().then((next) => {
+      if (!alive || !next) return
+      setAccount(next)
+      setAuthOpen(false)
+      setToast('Signed in with Google')
+    })
+    return () => {
+      alive = false
+    }
   }, [])
   useEffect(() => {
     if (!account) return

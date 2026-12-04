@@ -17,7 +17,9 @@ export async function ensureSupabase(): Promise<SupabaseClient | null> {
         auth: {
           persistSession: true,
           autoRefreshToken: true,
-          detectSessionInUrl: false,
+          // Needed so “Continue with Google” can finish after redirect.
+          detectSessionInUrl: true,
+          flowType: 'pkce',
         },
         realtime: { params: { eventsPerSecond: 4 } },
       })

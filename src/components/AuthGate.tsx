@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { recordJoin, takeReferrer } from '../affiliate'
+import { startGoogleSignIn } from '../authGoogle'
 import { legalPages, loadAccount, saveAccount, sessionStale, type LegalPage, type RgmAccount } from '../legal'
 import { LegalCopy } from './LegalDocument'
 import { emailAccountNote, emailLooksUsable, lockoutMessage, passwordAccepted, requestSellerPassword, changeAccountPassword } from '../security'
@@ -106,6 +107,24 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
       finish(password, result.name || displayName(emailValue, name))
     } catch {
       setNote('Sign in did not complete. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function continueWithGoogle() {
+    setBusy(true)
+    setNote('')
+    setLocked(false)
+    try {
+      const result = await startGoogleSignIn()
+      if (!result.ok) {
+        setNote(result.message)
+        return
+      }
+      setNote('Opening Google…')
+    } catch {
+      setNote('Google sign-in did not start. Try again.')
     } finally {
       setBusy(false)
     }
@@ -264,6 +283,24 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
         </p>
       )}
       {note && <p className={locked ? 'lede auth-lock' : 'lede'}>{note}</p>}
+      {(step === 'form' || step === 'email') && !forgot && (
+        <>
+          <button
+            type="button"
+            className="btn-google btn-block"
+            disabled={busy}
+            onClick={() => void continueWithGoogle()}
+          >
+            <span className="btn-google-icon" aria-hidden="true">
+              G
+            </span>
+            Continue with Google
+          </button>
+          <p className="auth-or" aria-hidden="true">
+            or
+          </p>
+        </>
+      )}
       <button
         type="button"
         className="btn-primary btn-block"
@@ -462,6 +499,28 @@ export function SellerAccess({ email: accountEmail, onGranted, onCancel }: { ema
           <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete={creating ? 'new-password' : 'current-password'} />
         </label>
         {note && <p className="lede">{note}</p>}
+        <button
+          type="button"
+          className="btn-google btn-block"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true)
+            void startGoogleSignIn()
+              .then((result) => {
+                if (!result.ok) setNote(result.message)
+                else setNote('Opening Google…')
+              })
+              .finally(() => setBusy(false))
+          }}
+        >
+          <span className="btn-google-icon" aria-hidden="true">
+            G
+          </span>
+          Continue with Google
+        </button>
+        <p className="auth-or" aria-hidden="true">
+          or
+        </p>
         <button type="button" className="btn-primary btn-block" disabled={busy} onClick={() => void openDashboard()}>
           {creating ? 'Create account' : 'Open seller dashboard'}
         </button>

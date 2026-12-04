@@ -1032,6 +1032,45 @@
 }
 .auth-links { gap: 14px; font-size: 13px; }
 .auth-forgot { font-size: 14px; font-weight: 600; }
+.auth-or {
+  margin: 10px 0 12px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted, #5c534c);
+}
+.btn-google {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  width: 100%;
+  border-radius: var(--r-sm, 12px);
+  border: 1px solid rgba(26, 21, 18, 0.16);
+  background: #fff;
+  color: var(--ink, #1a1512);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-google:hover:not(:disabled) { background: #faf7f2; }
+.btn-google:disabled { opacity: 0.6; cursor: wait; }
+.btn-google-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  border: 1px solid rgba(26, 21, 18, 0.14);
+  color: #4285f4;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+}
 
 /* Bottom sheets everywhere */
 .sheet { border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--bg); padding: 8px var(--gutter) 24px; }
