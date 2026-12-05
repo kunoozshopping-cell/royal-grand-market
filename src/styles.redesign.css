@@ -1071,37 +1071,68 @@
   font-weight: 800;
   line-height: 1;
 }
-.btn-facebook {
+.social-auth-stack { display: grid; gap: 8px; margin: 0 0 4px; }
+.btn-facebook,
+.btn-github,
+.btn-linkedin,
+.btn-x {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
   min-height: 48px;
   width: 100%;
-  margin-top: 8px;
   border-radius: var(--r-sm, 12px);
-  border: 1px solid #1877f2;
-  background: #1877f2;
-  color: #fff;
   font-size: 15px;
   font-weight: 700;
   cursor: pointer;
 }
+.btn-facebook {
+  border: 1px solid #1877f2;
+  background: #1877f2;
+  color: #fff;
+}
 .btn-facebook:hover:not(:disabled) { background: #166fe5; }
-.btn-facebook:disabled { opacity: 0.6; cursor: wait; }
-.btn-facebook-icon {
+.btn-github {
+  border: 1px solid #24292f;
+  background: #24292f;
+  color: #fff;
+}
+.btn-github:hover:not(:disabled) { background: #1b1f23; }
+.btn-linkedin {
+  border: 1px solid #0a66c2;
+  background: #0a66c2;
+  color: #fff;
+}
+.btn-linkedin:hover:not(:disabled) { background: #004182; }
+.btn-x {
+  border: 1px solid #111;
+  background: #111;
+  color: #fff;
+}
+.btn-x:hover:not(:disabled) { background: #000; }
+.btn-facebook:disabled,
+.btn-github:disabled,
+.btn-linkedin:disabled,
+.btn-x:disabled { opacity: 0.6; cursor: wait; }
+.btn-facebook-icon,
+.btn-github-icon,
+.btn-linkedin-icon,
+.btn-x-icon {
   width: 22px;
   height: 22px;
   border-radius: 999px;
   display: grid;
   place-items: center;
   background: #fff;
-  color: #1877f2;
-  font-size: 14px;
+  font-size: 11px;
   font-weight: 800;
   line-height: 1;
-  font-family: Helvetica, Arial, sans-serif;
 }
+.btn-facebook-icon { color: #1877f2; font-size: 14px; font-family: Helvetica, Arial, sans-serif; }
+.btn-github-icon { color: #24292f; }
+.btn-linkedin-icon { color: #0a66c2; font-size: 10px; }
+.btn-x-icon { color: #111; font-size: 13px; }
 
 /* Bottom sheets everywhere */
 .sheet { border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--bg); padding: 8px var(--gutter) 24px; }

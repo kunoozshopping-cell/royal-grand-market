@@ -2,17 +2,27 @@ import { ensureSupabase } from './supabaseClient'
 import { loadAccount, saveAccount, type RgmAccount } from './legal'
 import { recordJoin, takeReferrer } from './affiliate'
 
-export type SocialProvider = 'google' | 'facebook'
+/** Supabase OAuth provider ids used on RGM login. */
+export type SocialProvider = 'google' | 'facebook' | 'github' | 'linkedin_oidc' | 'twitter'
+
+export const SOCIAL_LOGIN_OPTIONS: { id: SocialProvider; label: string; className: string; mark: string }[] = [
+  { id: 'google', label: 'Google', className: 'btn-google', mark: 'G' },
+  { id: 'facebook', label: 'Facebook', className: 'btn-facebook', mark: 'f' },
+  { id: 'github', label: 'GitHub', className: 'btn-github', mark: 'GH' },
+  { id: 'linkedin_oidc', label: 'LinkedIn', className: 'btn-linkedin', mark: 'in' },
+  { id: 'twitter', label: 'X', className: 'btn-x', mark: '𝕏' },
+]
 
 export function googleAuthRedirectTo() {
   if (typeof window === 'undefined') return 'https://royalgrandmarket.com'
   return `${window.location.origin}/`
 }
 
-async function startSocialSignIn(
+export async function startSocialSignIn(
   provider: SocialProvider,
-  label: string,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
+  const meta = SOCIAL_LOGIN_OPTIONS.find((item) => item.id === provider)
+  const label = meta?.label || provider
   const client = await ensureSupabase()
   if (!client) {
     return { ok: false, message: 'Sign-in is not connected right now. Try email, or refresh the page.' }
@@ -29,7 +39,7 @@ async function startSocialSignIn(
     if (/provider is not enabled|unsupported provider/i.test(text)) {
       return {
         ok: false,
-        message: `${label} login is not enabled yet on the server. Use email for now, or turn on ${label} in Supabase Auth → Providers.`,
+        message: `${label} login is not enabled yet. Turn it ON in Supabase → Authentication → Providers (and add App ID / Secret).`,
       }
     }
     return { ok: false, message: text }
@@ -39,12 +49,12 @@ async function startSocialSignIn(
 
 /** Start Google OAuth via Supabase. Provider must be enabled in Supabase Auth. */
 export function startGoogleSignIn() {
-  return startSocialSignIn('google', 'Google')
+  return startSocialSignIn('google')
 }
 
 /** Start Facebook OAuth via Supabase. Provider must be enabled in Supabase Auth. */
 export function startFacebookSignIn() {
-  return startSocialSignIn('facebook', 'Facebook')
+  return startSocialSignIn('facebook')
 }
 
 export function accountFromGoogleUser(user: {
@@ -72,7 +82,7 @@ export function accountFromGoogleUser(user: {
   }
 }
 
-/** After Google redirects back, finish the RGM local session if Supabase has a user. */
+/** After OAuth redirects back, finish the RGM local session if Supabase has a user. */
 export async function completeGoogleSessionIfPresent(): Promise<RgmAccount | null> {
   const client = await ensureSupabase()
   if (!client) return null

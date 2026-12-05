@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { recordJoin, takeReferrer } from '../affiliate'
-import { startFacebookSignIn, startGoogleSignIn } from '../authGoogle'
 import { legalPages, loadAccount, saveAccount, sessionStale, type LegalPage, type RgmAccount } from '../legal'
 import { LegalCopy } from './LegalDocument'
+import { SocialAuthButtons } from './SocialAuthButtons'
 import { emailAccountNote, emailLooksUsable, lockoutMessage, passwordAccepted, requestSellerPassword, changeAccountPassword } from '../security'
 import { Overlay, Sheet } from './ui'
 
@@ -107,25 +107,6 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
       finish(password, result.name || displayName(emailValue, name))
     } catch {
       setNote('Sign in did not complete. Try again.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function continueWithSocial(kind: 'google' | 'facebook') {
-    setBusy(true)
-    setNote('')
-    setLocked(false)
-    const label = kind === 'google' ? 'Google' : 'Facebook'
-    try {
-      const result = kind === 'google' ? await startGoogleSignIn() : await startFacebookSignIn()
-      if (!result.ok) {
-        setNote(result.message)
-        return
-      }
-      setNote(`Opening ${label}…`)
-    } catch {
-      setNote(`${label} sign-in did not start. Try again.`)
     } finally {
       setBusy(false)
     }
@@ -285,33 +266,14 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
       )}
       {note && <p className={locked ? 'lede auth-lock' : 'lede'}>{note}</p>}
       {(step === 'form' || step === 'email') && !forgot && (
-        <>
-          <button
-            type="button"
-            className="btn-google btn-block"
-            disabled={busy}
-            onClick={() => void continueWithSocial('google')}
-          >
-            <span className="btn-google-icon" aria-hidden="true">
-              G
-            </span>
-            Continue with Google
-          </button>
-          <button
-            type="button"
-            className="btn-facebook btn-block"
-            disabled={busy}
-            onClick={() => void continueWithSocial('facebook')}
-          >
-            <span className="btn-facebook-icon" aria-hidden="true">
-              f
-            </span>
-            Continue with Facebook
-          </button>
-          <p className="auth-or" aria-hidden="true">
-            or
-          </p>
-        </>
+        <SocialAuthButtons
+          busy={busy}
+          onBusy={setBusy}
+          onNote={(text) => {
+            setLocked(false)
+            setNote(text)
+          }}
+        />
       )}
       <button
         type="button"
@@ -558,51 +520,7 @@ export function SellerAccess({ email: accountEmail, onGranted, onCancel }: { ema
               />
             </label>
             {note && <p className="lede">{note}</p>}
-            <button
-              type="button"
-              className="btn-google btn-block"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true)
-                setNote('')
-                void startGoogleSignIn()
-                  .then((result) => {
-                    if (!result.ok) setNote(result.message)
-                    else setNote('Opening Google…')
-                  })
-                  .catch(() => setNote('Google sign-in did not start. Try again.'))
-                  .finally(() => setBusy(false))
-              }}
-            >
-              <span className="btn-google-icon" aria-hidden="true">
-                G
-              </span>
-              Continue with Google
-            </button>
-            <button
-              type="button"
-              className="btn-facebook btn-block"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true)
-                setNote('')
-                void startFacebookSignIn()
-                  .then((result) => {
-                    if (!result.ok) setNote(result.message)
-                    else setNote('Opening Facebook…')
-                  })
-                  .catch(() => setNote('Facebook sign-in did not start. Try again.'))
-                  .finally(() => setBusy(false))
-              }}
-            >
-              <span className="btn-facebook-icon" aria-hidden="true">
-                f
-              </span>
-              Continue with Facebook
-            </button>
-            <p className="auth-or" aria-hidden="true">
-              or
-            </p>
+            <SocialAuthButtons busy={busy} onBusy={setBusy} onNote={setNote} />
             <button type="button" className="btn-primary btn-block" disabled={busy} onClick={() => void openDashboard()}>
               {busy ? 'Please wait…' : creating ? 'Create account' : 'Login'}
             </button>
