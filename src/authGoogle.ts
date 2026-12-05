@@ -57,14 +57,39 @@ export function startFacebookSignIn() {
   return startSocialSignIn('facebook')
 }
 
-export function accountFromGoogleUser(user: {
+function emailFromOAuthUser(user: {
   email?: string | null
+  id?: string
   user_metadata?: Record<string, unknown> | null
-}): RgmAccount | null {
-  const email = String(user.email || '')
+  identities?: { identity_data?: Record<string, unknown> | null }[] | null
+}) {
+  const direct = String(user.email || '')
     .trim()
     .toLowerCase()
-  if (!email || !email.includes('@')) return null
+  if (direct.includes('@')) return direct
+  const meta = user.user_metadata || {}
+  const metaEmail = String(meta.email || meta.preferred_username || '')
+    .trim()
+    .toLowerCase()
+  if (metaEmail.includes('@')) return metaEmail
+  for (const identity of user.identities || []) {
+    const data = identity.identity_data || {}
+    const idEmail = String(data.email || '')
+      .trim()
+      .toLowerCase()
+    if (idEmail.includes('@')) return idEmail
+  }
+  return ''
+}
+
+export function accountFromGoogleUser(user: {
+  email?: string | null
+  id?: string
+  user_metadata?: Record<string, unknown> | null
+  identities?: { identity_data?: Record<string, unknown> | null }[] | null
+}): RgmAccount | null {
+  const email = emailFromOAuthUser(user)
+  if (!email) return null
   const meta = user.user_metadata || {}
   const metaName = String(meta.full_name || meta.name || meta.user_name || '')
     .trim()
@@ -88,8 +113,15 @@ export async function completeGoogleSessionIfPresent(): Promise<RgmAccount | nul
   if (!client) return null
 
   const href = typeof window !== 'undefined' ? window.location.href : ''
+  const hasOAuthError = /[?&#]error=/.test(href)
   const hasOAuthReturn =
     /[?&#]code=/.test(href) || /access_token=/i.test(href) || /[?&#]type=recovery/.test(href)
+
+  if (hasOAuthError && typeof window !== 'undefined') {
+    const clean = `${window.location.origin}${window.location.pathname || '/'}`
+    window.history.replaceState({}, '', clean)
+    return null
+  }
 
   if (hasOAuthReturn && /[?&#]code=/.test(href)) {
     try {

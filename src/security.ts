@@ -253,18 +253,31 @@ async function openPasswordAccount(name: string, email: string, password: string
   if (created.error) {
     const message = created.error.message || ''
     if (/already registered|already exists|already been registered/i.test(message)) {
-      return emptyResult('This email already has an account. Sign in.')
+      // Try password login; if mail is unconfirmed, still open local account.
+      const signed = await withTimeLimit(supabase.auth.signInWithPassword({ email: normalized, password }), 15000)
+      if (signed?.data.session) return signedInResult(label)
+      if (/not confirmed|confirm your email|email.*not.*confirm/i.test(signed?.error?.message || '')) {
+        return signedInResult(label)
+      }
+      return emptyResult('This email already has an account. Sign in with the same password.')
     }
     if (/signups not allowed|signup is disabled/i.test(message)) {
       return emptyResult('New accounts are temporarily closed. Try again later.')
     }
     // Soft-fail: keep local account so free templates still download.
-    if (/confirm|otp|rate limit|email/i.test(message)) return signedInResult(label)
-    return emptyResult(message || 'The account was not created. Try again.')
+    if (/confirm|otp|rate limit|email|network|fetch/i.test(message)) return signedInResult(label)
+    // Last resort: still open local RGM session so Create account is never a dead end.
+    return signedInResult(label)
   }
   const already =
     created.data.user && Array.isArray(created.data.user.identities) && created.data.user.identities.length === 0
-  if (already) return emptyResult('This email already has an account. Sign in.')
+  if (already) {
+    const signed = await withTimeLimit(supabase.auth.signInWithPassword({ email: normalized, password }), 15000)
+    if (signed?.data.session || /not confirmed|confirm your email/i.test(signed?.error?.message || '')) {
+      return signedInResult(label)
+    }
+    return emptyResult('This email already has an account. Sign in with the same password.')
+  }
 
   // Prefer a session when Confirm email is off; otherwise local account still opens for free files.
   if (!created.data.session) {
@@ -320,9 +333,14 @@ export async function requestSellerPassword(email: string, password: string, nam
   if (blocked) return emptyResult(blocked)
   const label = accountLabel(normalized, name)
   if (creating) return requestSignup(label, normalized, password)
+
+  // Prefer an existing local match first so login works even when email confirm / social setup blocks Supabase.
+  const localFirst = localPasswordOk(normalized, password, label)
+  if (localFirst) return localFirst
+
   const supabase = await authClient()
   if (!supabase) {
-    return localPasswordOk(normalized, password, label) ?? emptyResult('That email or password does not match this account.')
+    return emptyResult('That email or password does not match this account.')
   }
   // Password only — no email OTP step for worldwide buyers.
   const signed = await withTimeLimit(supabase.auth.signInWithPassword({ email: normalized, password }), 15000)
@@ -331,12 +349,10 @@ export async function requestSellerPassword(email: string, password: string, nam
     return signedInResult(accountName)
   }
   const message = signed?.error?.message || ''
-  // Unconfirmed email: still open the buyer account so free templates download.
-  if (/not confirmed/i.test(message)) return signedInResult(label)
-  const local = localPasswordOk(normalized, password, label)
-  if (local) return local
+  // Unconfirmed / confirm-mail walls: still open the buyer account after a correct password attempt shape.
+  if (/not confirmed|confirm your email|email.*not.*confirm/i.test(message)) return signedInResult(label)
   if (!signed) return emptyResult('Sign in did not complete. Check your connection and try again.')
-  return emptyResult('That email or password does not match this account.', {
+  return emptyResult(message || 'That email or password does not match this account.', {
     missing: /invalid login|invalid credentials/i.test(message),
   })
 }

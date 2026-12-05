@@ -279,12 +279,14 @@ function LibraryShelf({
   onOpen,
   onToast,
   onBrowse,
+  onNeedAccount,
 }: {
   email: string
   localOwned: OwnedItem[]
   onOpen: (id: string) => void
   onToast: (text: string) => void
   onBrowse: () => void
+  onNeedAccount?: () => void
 }) {
   const rows = useUserLibrary(email)
   const { assets } = useGovernance()
@@ -338,9 +340,15 @@ function LibraryShelf({
               ? 'No files in your library yet. Claim a free file on Buy, then it stays here with a Download button.'
               : 'Sign in, then claim a free file on Buy. It will stay in Your library with a Download button.'}
           </p>
-          <button type="button" className="btn-primary" onClick={onBrowse}>
-            Browse Buy
-          </button>
+          {!email && onNeedAccount ? (
+            <button type="button" className="btn-primary" onClick={onNeedAccount}>
+              Sign in / Create account
+            </button>
+          ) : (
+            <button type="button" className="btn-primary" onClick={onBrowse}>
+              Browse Buy
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid own-grid">
@@ -390,6 +398,7 @@ export function ProfileScreen({
   onWatch,
   onBuy,
   onLeave,
+  onNeedAccount,
   sellerAsk = 0,
   dashboardAsk = 0,
   onSellerReady,
@@ -408,6 +417,7 @@ export function ProfileScreen({
   onWatch: () => void
   onBuy: () => void
   onLeave?: (reason: 'logout' | 'delete') => void
+  onNeedAccount?: () => void
   sellerAsk?: number
   dashboardAsk?: number
   onSellerReady?: (account: RgmAccount) => void
@@ -545,7 +555,14 @@ export function ProfileScreen({
         <div className="detail-body">
           <h2 className="subhead">Signed out</h2>
           <p className="lede">Sign in to open this channel, or start a new one.</p>
-          <button type="button" className="btn-primary btn-block" onClick={() => setSignedOut(false)}>
+          <button
+            type="button"
+            className="btn-primary btn-block"
+            onClick={() => {
+              setSignedOut(false)
+              onNeedAccount?.()
+            }}
+          >
             Sign in
           </button>
           <button
@@ -572,6 +589,14 @@ export function ProfileScreen({
           <div className="cover">
             <Photo src={banners.cover} alt="" />
           </div>
+          {!accountEmail ? (
+            <div className="notice auth-cta-banner">
+              <p className="lede tight">Sign in or create an account to save files, open a seller shop, and use Continue with Google / Facebook.</p>
+              <button type="button" className="btn-primary btn-block" onClick={() => onNeedAccount?.()}>
+                Sign in / Create account
+              </button>
+            </div>
+          ) : null}
           <div className="who">
             <div className="dp-sub">
               <button type="button" className="avatar-lg" aria-label="Change photo" onClick={() => pickImages(false, (urls) => setPhoto(urls[0] ?? ''))}>
@@ -679,6 +704,7 @@ export function ProfileScreen({
             onOpen={onOpenTemplate}
             onToast={onToast}
             onBrowse={onBuy}
+            onNeedAccount={onNeedAccount}
           />
 
           <h2 className="block-title">Subscribers</h2>

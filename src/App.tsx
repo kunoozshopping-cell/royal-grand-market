@@ -552,6 +552,7 @@ export default function App() {
               setTemplateId(null)
               setTab('shop')
             }}
+            onNeedAccount={() => openAuth('stay')}
             sellerAsk={sellerAsk}
             dashboardAsk={dashboardAsk}
             onSellerReady={(next) => {

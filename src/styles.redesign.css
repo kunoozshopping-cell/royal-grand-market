@@ -1072,6 +1072,14 @@
   line-height: 1;
 }
 .social-auth-stack { display: grid; gap: 8px; margin: 0 0 4px; }
+.auth-cta-banner {
+  margin: 0 0 14px;
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(139, 58, 68, 0.08);
+  border: 1px solid rgba(139, 58, 68, 0.16);
+}
+.auth-cta-banner .btn-primary { margin-top: 10px; }
 .btn-facebook,
 .btn-github,
 .btn-linkedin,
