@@ -420,7 +420,7 @@ export function ProfileScreen({
   onNeedAccount?: () => void
   sellerAsk?: number
   dashboardAsk?: number
-  onSellerReady?: (account: RgmAccount) => void
+  onSellerReady?: (account: RgmAccount, meta?: { created?: boolean }) => void
 }) {
   const rules = useDeskRules()
   const sellingOpen = rules.sellingOpen !== false
@@ -1118,10 +1118,11 @@ export function ProfileScreen({
       {sellerGate && (
         <SellerAccess
           email={accountEmail ?? ''}
-          onGranted={(next) => {
-            onSellerReady?.(next)
+          onGranted={(next, meta) => {
+            onSellerReady?.(next, meta)
             setSellerGate(false)
             setPanel('shop')
+            if (meta?.created) onToast('Successfully opened your account on RGM')
           }}
           onCancel={() => setSellerGate(false)}
         />

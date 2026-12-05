@@ -555,10 +555,11 @@ export default function App() {
             onNeedAccount={() => openAuth('stay')}
             sellerAsk={sellerAsk}
             dashboardAsk={dashboardAsk}
-            onSellerReady={(next) => {
+            onSellerReady={(next, meta) => {
               setAccount(next)
               setAuthOpen(false)
               setTab('profile')
+              if (meta?.created) showToast('Successfully opened your account on RGM')
             }}
             onLeave={(reason) => {
               localStorage.removeItem(sessionKey)
@@ -578,9 +579,14 @@ export default function App() {
               Close
             </button>
             <AuthGate
-              onEnter={(next) => {
+              onEnter={(next, meta) => {
                 setAccount(next)
                 setAuthOpen(false)
+                if (meta?.created) {
+                  showToast('Successfully opened your account on RGM')
+                } else {
+                  showToast('Signed in')
+                }
                 if (authAfter === 'seller') {
                   setTab('profile')
                   setDashboardAsk((value) => value + 1)

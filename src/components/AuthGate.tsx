@@ -15,7 +15,11 @@ function displayName(emailValue: string, given: string) {
   return local || 'Creator'
 }
 
-export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }) {
+export function AuthGate({
+  onEnter,
+}: {
+  onEnter: (account: RgmAccount, meta?: { created?: boolean }) => void
+}) {
   const existing = loadAccount()
   const [signingIn, setSigningIn] = useState(Boolean(existing))
   const [name, setName] = useState(existing?.name ?? '')
@@ -78,7 +82,7 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
         }
         return
       }
-      finish(password, result.name || label)
+      finish(password, result.name || label, true)
     } catch {
       setNote('The account was not opened. Try again.')
     } finally {
@@ -104,7 +108,7 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
         show(result)
         return
       }
-      finish(password, result.name || displayName(emailValue, name))
+      finish(password, result.name || displayName(emailValue, name), false)
     } catch {
       setNote('Sign in did not complete. Try again.')
     } finally {
@@ -140,10 +144,10 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
       show(result)
       return
     }
-    finish(nextPassword, name || existing?.name || '')
+    finish(nextPassword, name || existing?.name || '', false)
   }
 
-  function finish(next: string, confirmedName: string) {
+  function finish(next: string, confirmedName: string, created = false) {
     const emailValue = email.trim().toLowerCase()
     const previous = loadAccount()
     const kept = next || (previous?.email === emailValue ? previous.password : '')
@@ -156,7 +160,7 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
     }
     saveAccount(account)
     if (referredBy && !existing) void recordJoin(referredBy, emailValue)
-    onEnter(account)
+    onEnter(account, { created })
   }
 
   return (
@@ -399,7 +403,15 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
   )
 }
 
-export function SellerAccess({ email: accountEmail, onGranted, onCancel }: { email: string; onGranted: (account: RgmAccount) => void; onCancel: () => void }) {
+export function SellerAccess({
+  email: accountEmail,
+  onGranted,
+  onCancel,
+}: {
+  email: string
+  onGranted: (account: RgmAccount, meta?: { created?: boolean }) => void
+  onCancel: () => void
+}) {
   const alreadyIn = Boolean(accountEmail.trim())
   const [creating, setCreating] = useState(!alreadyIn)
   const [email, setEmail] = useState(accountEmail)
@@ -407,7 +419,7 @@ export function SellerAccess({ email: accountEmail, onGranted, onCancel }: { ema
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
 
-  function grantLocal(emailValue: string, nextPassword: string, nameHint: string) {
+  function grantLocal(emailValue: string, nextPassword: string, nameHint: string, created = false) {
     const previous = loadAccount()
     const label = (nameHint || displayName(emailValue, previous?.name || '')).trim()
     const account: RgmAccount = {
@@ -417,7 +429,7 @@ export function SellerAccess({ email: accountEmail, onGranted, onCancel }: { ema
       ...(previous?.email === emailValue && previous.referredBy ? { referredBy: previous.referredBy } : {}),
     }
     saveAccount(account)
-    onGranted(account)
+    onGranted(account, { created })
   }
 
   async function continueSignedIn() {
@@ -430,7 +442,7 @@ export function SellerAccess({ email: accountEmail, onGranted, onCancel }: { ema
     setNote('')
     try {
       const previous = loadAccount()
-      grantLocal(emailValue, previous?.password || '', previous?.name || displayName(emailValue, ''))
+      grantLocal(emailValue, previous?.password || '', previous?.name || displayName(emailValue, ''), false)
     } catch {
       setNote('Could not open the seller dashboard. Try again.')
     } finally {
@@ -469,7 +481,7 @@ export function SellerAccess({ email: accountEmail, onGranted, onCancel }: { ema
         if (result.message.includes('already has an account')) setCreating(false)
         return
       }
-      grantLocal(emailValue, password, result.name || label)
+      grantLocal(emailValue, password, result.name || label, creating)
     } catch {
       setNote('Sign-in did not complete. Check your connection and try again.')
     } finally {
