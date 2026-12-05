@@ -2,35 +2,49 @@ import { ensureSupabase } from './supabaseClient'
 import { loadAccount, saveAccount, type RgmAccount } from './legal'
 import { recordJoin, takeReferrer } from './affiliate'
 
+export type SocialProvider = 'google' | 'facebook'
+
 export function googleAuthRedirectTo() {
   if (typeof window === 'undefined') return 'https://royalgrandmarket.com'
   return `${window.location.origin}/`
 }
 
-/** Start Google OAuth via Supabase. Provider must be enabled in Supabase Auth. */
-export async function startGoogleSignIn(): Promise<{ ok: true } | { ok: false; message: string }> {
+async function startSocialSignIn(
+  provider: SocialProvider,
+  label: string,
+): Promise<{ ok: true } | { ok: false; message: string }> {
   const client = await ensureSupabase()
   if (!client) {
     return { ok: false, message: 'Sign-in is not connected right now. Try email, or refresh the page.' }
   }
   const { error } = await client.auth.signInWithOAuth({
-    provider: 'google',
+    provider,
     options: {
       redirectTo: googleAuthRedirectTo(),
-      queryParams: { prompt: 'select_account' },
+      ...(provider === 'google' ? { queryParams: { prompt: 'select_account' } } : {}),
     },
   })
   if (error) {
-    const text = error.message || 'Google sign-in failed.'
+    const text = error.message || `${label} sign-in failed.`
     if (/provider is not enabled|unsupported provider/i.test(text)) {
       return {
         ok: false,
-        message: 'Google login is not enabled yet on the server. Use email for now, or ask the owner to turn on Google in Supabase Auth.',
+        message: `${label} login is not enabled yet on the server. Use email for now, or turn on ${label} in Supabase Auth → Providers.`,
       }
     }
     return { ok: false, message: text }
   }
   return { ok: true }
+}
+
+/** Start Google OAuth via Supabase. Provider must be enabled in Supabase Auth. */
+export function startGoogleSignIn() {
+  return startSocialSignIn('google', 'Google')
+}
+
+/** Start Facebook OAuth via Supabase. Provider must be enabled in Supabase Auth. */
+export function startFacebookSignIn() {
+  return startSocialSignIn('facebook', 'Facebook')
 }
 
 export function accountFromGoogleUser(user: {

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { recordJoin, takeReferrer } from '../affiliate'
-import { startGoogleSignIn } from '../authGoogle'
+import { startFacebookSignIn, startGoogleSignIn } from '../authGoogle'
 import { legalPages, loadAccount, saveAccount, sessionStale, type LegalPage, type RgmAccount } from '../legal'
 import { LegalCopy } from './LegalDocument'
 import { emailAccountNote, emailLooksUsable, lockoutMessage, passwordAccepted, requestSellerPassword, changeAccountPassword } from '../security'
@@ -112,19 +112,20 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
     }
   }
 
-  async function continueWithGoogle() {
+  async function continueWithSocial(kind: 'google' | 'facebook') {
     setBusy(true)
     setNote('')
     setLocked(false)
+    const label = kind === 'google' ? 'Google' : 'Facebook'
     try {
-      const result = await startGoogleSignIn()
+      const result = kind === 'google' ? await startGoogleSignIn() : await startFacebookSignIn()
       if (!result.ok) {
         setNote(result.message)
         return
       }
-      setNote('Opening Google…')
+      setNote(`Opening ${label}…`)
     } catch {
-      setNote('Google sign-in did not start. Try again.')
+      setNote(`${label} sign-in did not start. Try again.`)
     } finally {
       setBusy(false)
     }
@@ -289,12 +290,23 @@ export function AuthGate({ onEnter }: { onEnter: (account: RgmAccount) => void }
             type="button"
             className="btn-google btn-block"
             disabled={busy}
-            onClick={() => void continueWithGoogle()}
+            onClick={() => void continueWithSocial('google')}
           >
             <span className="btn-google-icon" aria-hidden="true">
               G
             </span>
             Continue with Google
+          </button>
+          <button
+            type="button"
+            className="btn-facebook btn-block"
+            disabled={busy}
+            onClick={() => void continueWithSocial('facebook')}
+          >
+            <span className="btn-facebook-icon" aria-hidden="true">
+              f
+            </span>
+            Continue with Facebook
           </button>
           <p className="auth-or" aria-hidden="true">
             or
@@ -566,6 +578,27 @@ export function SellerAccess({ email: accountEmail, onGranted, onCancel }: { ema
                 G
               </span>
               Continue with Google
+            </button>
+            <button
+              type="button"
+              className="btn-facebook btn-block"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true)
+                setNote('')
+                void startFacebookSignIn()
+                  .then((result) => {
+                    if (!result.ok) setNote(result.message)
+                    else setNote('Opening Facebook…')
+                  })
+                  .catch(() => setNote('Facebook sign-in did not start. Try again.'))
+                  .finally(() => setBusy(false))
+              }}
+            >
+              <span className="btn-facebook-icon" aria-hidden="true">
+                f
+              </span>
+              Continue with Facebook
             </button>
             <p className="auth-or" aria-hidden="true">
               or

@@ -1071,6 +1071,37 @@
   font-weight: 800;
   line-height: 1;
 }
+.btn-facebook {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  width: 100%;
+  margin-top: 8px;
+  border-radius: var(--r-sm, 12px);
+  border: 1px solid #1877f2;
+  background: #1877f2;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-facebook:hover:not(:disabled) { background: #166fe5; }
+.btn-facebook:disabled { opacity: 0.6; cursor: wait; }
+.btn-facebook-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  color: #1877f2;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  font-family: Helvetica, Arial, sans-serif;
+}
 
 /* Bottom sheets everywhere */
 .sheet { border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--bg); padding: 8px var(--gutter) 24px; }

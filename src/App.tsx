@@ -231,7 +231,7 @@ export default function App() {
       if (!alive || !next) return
       setAccount(next)
       setAuthOpen(false)
-      setToast('Signed in with Google')
+      setToast('Signed in')
     })
     return () => {
       alive = false
