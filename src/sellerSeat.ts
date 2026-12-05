@@ -56,7 +56,8 @@ export async function claimSellerSeat(email: string): Promise<SellerSeats> {
     headers: headers(),
     body: JSON.stringify({ email }),
   }).catch(() => null)
-  if (!response) return offlineSeats()
+  // 404 = function not deployed yet — open shops with local offline seats.
+  if (!response || response.status === 404 || response.status === 503) return offlineSeats()
   const payload = (await response.json().catch(() => ({}))) as Partial<SellerSeats>
   if (!response.ok) return offlineSeats()
   const limit = payload.limit ?? freeSellerLimit

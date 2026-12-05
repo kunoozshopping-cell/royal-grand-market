@@ -5,3 +5,6 @@ verify_jwt = false
 
 [functions.claim-download]
 verify_jwt = false
+
+[functions.seller-seat]
+verify_jwt = false

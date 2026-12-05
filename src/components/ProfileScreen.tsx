@@ -2310,28 +2310,41 @@ function ShopPanel({
     }
   }
 
-  function finishOpen(shopName: string, shopCountry: string, notice: string) {
+  async function finishOpen(shopName: string, shopCountry: string, notice: string) {
     const creating = !shop
     const until = new Date()
     until.setFullYear(until.getFullYear() + 1)
-    void (async () => {
+    const untilLabel = until.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+    // Save the shop immediately so create never hangs on media upload.
+    onSaveShop({
+      name: shopName,
+      photo,
+      banner,
+      country: shopCountry,
+      until: untilLabel,
+    })
+    if (creating) followOfficial()
+    setName(shopName)
+    if (shopCountry) setCountry(shopCountry)
+    setEditing(false)
+    onToast(creating ? 'Successfully created your account on RGM' : notice)
+    try {
       const uploaded = await publishShopMedia(shopName, photo, banner)
       setPhoto(uploaded.photo)
       setBanner(uploaded.banner)
-      onSaveShop({
-        name: shopName,
-        photo: uploaded.photo,
-        banner: uploaded.banner,
-        country: shopCountry,
-        until: until.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
-      })
+      if (uploaded.photo !== photo || uploaded.banner !== banner) {
+        onSaveShop({
+          name: shopName,
+          photo: uploaded.photo,
+          banner: uploaded.banner,
+          country: shopCountry,
+          until: untilLabel,
+        })
+      }
       void updateShopLook(shopName, { photo: uploaded.photo, banner: uploaded.banner }, accountEmail ?? '')
-      if (creating) followOfficial()
-      setName(shopName)
-      if (shopCountry) setCountry(shopCountry)
-      setEditing(false)
-      onToast(creating ? 'Successfully created your account on RGM' : notice)
-    })()
+    } catch {
+      // Shop is already open; media can be updated later.
+    }
   }
 
   async function openFreeShop() {
@@ -2343,17 +2356,16 @@ function ShopPanel({
       onToast('Add a shop name.')
       return
     }
-    if (!ipCountry) {
-      onToast('The country is still loading from this connection.')
+    if (!country) {
+      onToast('Choose your country, then open the shop.')
       return
     }
-    if (!country) {
-      onToast('Choose the country this connection is in.')
-      return
+    if (!ipCountry) {
+      onToast('Country from connection is still loading — you can still open with the country you chose.')
     }
     const mine = ownShop()
     if (mine) {
-      finishOpen(mine.name, mine.country || country, 'Shop open free')
+      await finishOpen(mine.name, mine.country || country, 'Shop open free')
       return
     }
     if (shopNameTaken(name.trim())) {
@@ -2379,6 +2391,8 @@ function ShopPanel({
         return
       }
       await saveShop(name.trim(), seat.guest ? 'Shop open free · this email is on the desk list' : `Shop open free · ${seat.used} of ${freeSellerLimit}`)
+    } catch {
+      onToast('Shop open failed. Check your connection and try again.')
     } finally {
       setClaiming(false)
     }
@@ -2390,12 +2404,12 @@ function ShopPanel({
       return
     }
     if (!country) {
-      onToast('Choose the country this connection is in.')
+      onToast('Choose your country, then open the shop.')
       return
     }
     const mine = ownShop()
     if (mine && mine.name.trim().toLowerCase() === shopName.trim().toLowerCase()) {
-      finishOpen(mine.name, mine.country || country, notice)
+      await finishOpen(mine.name, mine.country || country, notice)
       return
     }
     if (shopNameTaken(shopName)) {
@@ -2408,11 +2422,11 @@ function ShopPanel({
       return
     }
     const opened = ipCountry && country !== ipCountry ? `${notice}. This country does not match your connection, so the account can be closed.` : notice
-    finishOpen(shopName, country, opened)
+    await finishOpen(shopName, country, opened)
     try {
       await rememberShop(shopName, country, accountEmail?.split('@')[0] || 'Seller', accountEmail ?? '', ipCountry)
     } catch {
-      onToast('Shop is open on this phone.')
+      // Local shop is already open; desk sync can retry later.
     }
   }
   return (
