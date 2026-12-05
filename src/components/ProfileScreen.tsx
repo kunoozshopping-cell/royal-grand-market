@@ -591,7 +591,7 @@ export function ProfileScreen({
           </div>
           {!accountEmail ? (
             <div className="notice auth-cta-banner">
-              <p className="lede tight">Sign in or create an account to save files, open a seller shop, and use Continue with Google / Facebook.</p>
+              <p className="lede tight">Sign in or create an account to save files and open a seller shop. Use Continue with Google or email + password.</p>
               <button type="button" className="btn-primary btn-block" onClick={() => onNeedAccount?.()}>
                 Sign in / Create account
               </button>

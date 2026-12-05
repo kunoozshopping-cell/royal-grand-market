@@ -3,14 +3,10 @@ import { loadAccount, saveAccount, type RgmAccount } from './legal'
 import { recordJoin, takeReferrer } from './affiliate'
 
 /** Supabase OAuth provider ids used on RGM login. */
-export type SocialProvider = 'google' | 'facebook' | 'github' | 'linkedin_oidc' | 'twitter'
+export type SocialProvider = 'google'
 
 export const SOCIAL_LOGIN_OPTIONS: { id: SocialProvider; label: string; className: string; mark: string }[] = [
   { id: 'google', label: 'Google', className: 'btn-google', mark: 'G' },
-  { id: 'facebook', label: 'Facebook', className: 'btn-facebook', mark: 'f' },
-  { id: 'github', label: 'GitHub', className: 'btn-github', mark: 'GH' },
-  { id: 'linkedin_oidc', label: 'LinkedIn', className: 'btn-linkedin', mark: 'in' },
-  { id: 'twitter', label: 'X', className: 'btn-x', mark: '𝕏' },
 ]
 
 export function googleAuthRedirectTo() {
@@ -50,11 +46,6 @@ export async function startSocialSignIn(
 /** Start Google OAuth via Supabase. Provider must be enabled in Supabase Auth. */
 export function startGoogleSignIn() {
   return startSocialSignIn('google')
-}
-
-/** Start Facebook OAuth via Supabase. Provider must be enabled in Supabase Auth. */
-export function startFacebookSignIn() {
-  return startSocialSignIn('facebook')
 }
 
 function emailFromOAuthUser(user: {
